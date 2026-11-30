@@ -57,7 +57,7 @@ def page(file, title, desc, body, track):
     <div class="top">
       <div>
         <img class="logo" src="assets/img/brand/xr-logo.svg" alt="XUACHA RACE" width="1408" height="1281" loading="lazy">
-        <p class="tagline">Xuacha no se pedalea, se conquista. Carrera de MTB en Soacha, Cundinamarca.</p>
+        <p class="tagline">Xuacha, el legado de los Dioses. Carrera de MTB en Soacha, Cundinamarca.</p>
       </div>
       <nav aria-label="Pie de página">
         <a href="recorrido.html">Recorrido</a><a href="experiencia.html">Experiencia</a><a href="info.html">Información</a><a href="inscripcion.html">Inscripción</a>
@@ -77,8 +77,8 @@ def page(file, title, desc, body, track):
 '''
 
 BEATS = [
-    (0.24, 0.42, '<p class="say"><small>Xuacha</small>No se<br><span class="o">pedalea</span></p>', ''),
-    (0.46, 0.64, '<p class="say"><small>Xuacha</small>Se<br><span class="outline">conquista</span></p>', ''),
+    (0.24, 0.42, '<p class="say"><small>Xuacha</small>El<br><span class="o">legado</span></p>', ''),
+    (0.46, 0.64, '<p class="say"><small>Xuacha</small>De los<br><span class="outline">Dioses</span></p>', ''),
     (0.68, 0.80, '<p class="say"><small>Dos distancias · una montaña</small>40 <span class="o">·</span> 25<br><span class="l">KM</span></p>', ''),
 ]
 HOME = f'''<section class="film" id="film" data-frames="121" data-d="assets/film/d/" data-m="assets/film/m/" aria-label="Presentación">
@@ -93,7 +93,7 @@ HOME = f'''<section class="film" id="film" data-frames="121" data-d="assets/film
       {"".join(f'<div class="beat" data-a="{a}" data-b="{b}" aria-hidden="true">{h}</div>' for a, b, h, _ in BEATS)}
       <div class="beat final" data-a="0.84" data-b="1" data-keep>
         <h2>La montaña<br><span class="o">te espera</span></h2>
-        <p>Carrera de MTB en Soacha, Cundinamarca. Single track, ascensos largos y el sur de la sabana en una sola jornada.</p>
+        <p>Domingo 18 de abril de 2027 · Soacha, Cundinamarca. Carrera de MTB con single track y montaña en una sola jornada.</p>
         <div class="actions">
           <a class="btn btn-primary" href="inscripcion.html" data-track="inscripcion_hero">Quiero correr {ARROW}</a>
           <a class="btn btn-ghost" href="recorrido.html">Ver el recorrido</a>
@@ -109,26 +109,26 @@ HOME = f'''<section class="film" id="film" data-frames="121" data-d="assets/film
 </section>
 
 <div class="tapes" aria-hidden="true">
-  <div class="tape a"><div>{"".join(f"<span>{w}</span>" for w in ["Xuacha no se pedalea", "Se conquista", "Edición 2027", "Soacha"] * 4)}</div></div>
+  <div class="tape a"><div>{"".join(f"<span>{w}</span>" for w in ["Xuacha", "El legado de los Dioses", "18 · 04 · 2027", "Soacha"] * 4)}</div></div>
   <div class="tape b"><div>{"".join(f"<span>{w}</span>" for w in ["Single track", "40 km", "Montaña", "25 km", "Comunidad MTB"] * 4)}</div></div>
 </div>
 
 <section class="section">
   <div class="wrap">
     <span class="eyebrow rv">Manifiesto</span>
-    <p class="manifesto">Aquí no hay atajos. Hay <em>ascensos largos</em>, sendero angosto, polvo en la cara y una cima que se gana a pulso. Al final no importa el tiempo: importa que <strong>llegaste</strong>.</p>
+    <p class="manifesto">Aquí no hay atajos. Hay <em>sendero angosto</em>, polvo en la cara y una cima que se gana a pulso. Al final no importa el tiempo: importa que <strong>llegaste</strong>.</p>
   </div>
 </section>
 
 <section class="hscroll" aria-label="Las rutas">
   <div class="pin">
-    <div class="lbl"><span class="eyebrow" style="margin:0">Las rutas</span><b data-hcount>01 / 05</b></div>
+    <div class="lbl"><span class="eyebrow" style="margin:0">Las rutas</span><b><span class="swipe" aria-hidden="true">Desliza →</span><span data-hcount>01 / 05</span></b></div>
     <div class="row">
       <article class="panel">
         <img src="assets/img/scene-1.webp" alt="Ciclista en un sendero de cresta al atardecer" width="1920" height="1074" loading="lazy">
         <span class="big o" aria-hidden="true">40</span>
         <h3>Competencia 40 km</h3>
-        <p>Alta exigencia. Ascensos largos, bajadas técnicas y seis categorías por edad.</p>
+        <p>Alta exigencia. Mucho single track, 1.500+ m de desnivel y seis categorías por edad.</p>
         <a class="btn btn-ghost btn-sm more" href="recorrido.html#40k">Ver la ruta {ARROW}</a>
       </article>
       <article class="panel">
@@ -144,9 +144,9 @@ HOME = f'''<section class="film" id="film" data-frames="121" data-d="assets/film
       </article>
       <article class="panel">
         <img src="assets/img/scene-3.webp" alt="Panorama de cordillera con nevados al fondo" width="1920" height="1074" loading="lazy">
-        <h3>Parque Cagua</h3>
-        <p>Salida y meta en Soacha. Al sur de la sabana, donde empieza la montaña.</p>
-        <a class="btn btn-ghost btn-sm more" href="https://maps.app.goo.gl/X3mqiQ79FsT1rPMZA" rel="noopener">Abrir mapa {OUTL}</a>
+        <h3>Centro Cívico</h3>
+        <p>Punto de partida en la Unidad Deportiva Centro Cívico de Soacha.</p>
+        <a class="btn btn-ghost btn-sm more" href="https://maps.app.goo.gl/abiYoCx13e48va9s5" rel="noopener">Abrir mapa {OUTL}</a>
       </article>
       <article class="panel text lime">
         <span class="num">8</span>
@@ -198,7 +198,7 @@ HOME = f'''<section class="film" id="film" data-frames="121" data-d="assets/film
   <div class="wrap">
     <span class="eyebrow rv">Edición 2027</span>
     <h2 class="h2 split"><span class="line"><span>¿Subes</span></span><span class="line"><span class="outline">o miras?</span></span></h2>
-    <p class="lead rv">Fecha y valores por anunciar. Escríbenos y te avisamos primero.</p>
+    <p class="lead rv">Domingo 18 de abril de 2027. Valores por anunciar: escríbenos y te avisamos primero.</p>
     <div class="actions rv">
       <a class="btn btn-primary" href="inscripcion.html" data-track="inscripcion_cta">Inscripción {ARROW}</a>
       <a class="btn btn-ghost" href="https://wa.me/{WA}?text={WA_TXT}" rel="noopener" data-track="whatsapp_cta">Avísame por WhatsApp</a>
@@ -217,16 +217,16 @@ def phero(eyebrow, lines, lead, img):
   </div>
 </section>"""
 
-RUTA = phero('Recorrido', ['Elige tu', '<span class="o">distancia</span>'], 'Las dos rutas salen del Parque Cagua de Soacha. Los datos de terreno y desnivel son los de la edición 2026; el recorrido 2027 se confirma en el libro de ruta.', 'scene-2.webp') + f"""
+RUTA = phero('Recorrido', ['Elige tu', '<span class="o">distancia</span>'], 'Las dos rutas salen de la Unidad Deportiva Centro Cívico de Soacha. Los datos de terreno y desnivel son los de la edición 2026; el recorrido 2027 se confirma en el libro de ruta.', 'scene-2.webp') + f"""
 <div class="tapes" aria-hidden="true" style="height:clamp(160px,20vw,260px)">
-  <div class="tape a"><div>{"".join(f"<span>{w}</span>" for w in ["Competencia 40 km", "Travesía 25 km", "Parque Cagua"] * 5)}</div></div>
+  <div class="tape a"><div>{"".join(f"<span>{w}</span>" for w in ["Competencia 40 km", "Travesía 25 km", "Centro Cívico"] * 5)}</div></div>
 </div>
 <div class="wrap">
   <article class="route" id="40k">
     <div class="big rv">40<small>Competencia</small></div>
     <div class="rv" style="--d:1">
       <h2>Competencia 40 km</h2>
-      <p>Para quien viene a pelear la categoría. Mucho sendero, ascensos largos y bajadas técnicas.</p>
+      <p>Para quien viene a pelear la categoría. Mucho sendero y más de 1.500 m de desnivel positivo.</p>
       <div class="stats">
         <div class="stat"><span>Desnivel positivo</span><strong>1.500+ m</strong></div>
         <div class="stat"><span>Nivel</span><strong>Alta exigencia</strong></div>
@@ -257,7 +257,7 @@ RUTA = phero('Recorrido', ['Elige tu', '<span class="o">distancia</span>'], 'Las
 <section class="section tight">
   <div class="wrap">
     <div class="links two">
-      <a class="linkrow rv" href="https://maps.app.goo.gl/X3mqiQ79FsT1rPMZA" rel="noopener"><div><span>Punto de partida</span><strong>Parque Cagua, Soacha</strong></div>{OUTL}</a>
+      <a class="linkrow rv" href="https://maps.app.goo.gl/abiYoCx13e48va9s5" rel="noopener"><div><span>Punto de partida</span><strong>Unidad Deportiva Centro Cívico, Soacha</strong></div>{OUTL}</a>
       <a class="linkrow rv" href="Documentos/LIBRO%20DE%20RUTA%20XR%20.pdf" rel="noopener" style="--d:1"><div><span>Referencia</span><strong>Libro de ruta 2026 (PDF)</strong></div>{OUTL}</a>
     </div>
   </div>
@@ -265,7 +265,7 @@ RUTA = phero('Recorrido', ['Elige tu', '<span class="o">distancia</span>'], 'Las
 
 INC = [('Número de corredor', 'Tu dorsal para la ruta y la clasificación.'), ('Medalla finisher', 'Para todos los que cruzan la meta.'),
        ('Ruta marcada', 'Señalización completa en todo el recorrido.'), ('Hidratación', 'Puntos de abastecimiento en ruta.'),
-       ('Almuerzo', 'Al terminar, en la zona de meta.'), ('Asistencia mecánica', 'Apoyo para resolver fallas en ruta.'),
+       ('Almuerzo', 'Al terminar, en la zona de meta.'),
        ('Seguro de accidentes', 'Cobertura durante la carrera.'), ('Fotografía profesional', 'Fotos de la jornada para cada corredor.')]
 SC = ['scene-1.webp', 'scene-2.webp', 'scene-3.webp']
 EXP = phero('Experiencia', ['Más que una', '<span class="outline">carrera</span>'], 'Lo que viviste en 2026 y lo que vuelve en 2027. La lista definitiva se confirma al abrir inscripciones.', 'scene-3.webp') + f"""
@@ -294,7 +294,7 @@ EXP = phero('Experiencia', ['Más que una', '<span class="outline">carrera</span
   </div>
 </section>"""
 
-FAQ = [('¿Cuándo es la edición 2027 y cuánto cuesta?', 'La fecha y los valores se anuncian con la apertura de inscripciones. Escríbenos por WhatsApp y te avisamos primero.'),
+FAQ = [('¿Cuándo es la edición 2027 y cuánto cuesta?', 'La carrera es el domingo 18 de abril de 2027. Los valores se anuncian con la apertura de inscripciones: escríbenos por WhatsApp y te avisamos primero.'),
        ('¿Puedo pagar en cuotas?', 'Sí. Puedes pagar todo de una vez o pagar una reserva hoy y el saldo antes de la fecha límite. No hay intereses ni estudio de crédito, y te recordamos el saldo por WhatsApp.'),
        ('¿Qué medios de pago aceptan?', 'Los medios de pago se anuncian con la apertura de inscripciones. El pago se hace en la página segura de la pasarela: esta web nunca pide ni guarda datos de tu tarjeta.'),
        ('Empecé mi inscripción y no la terminé. ¿Qué hago?', 'Abre el enlace que te enviamos por WhatsApp, o entra a Inscripción, elige "Ya empecé mi inscripción" y escribe tu documento. Te enviamos un código para retomarla donde quedó.'),
@@ -314,7 +314,7 @@ INFO = phero('Información', ['Lo que', '<span class="l">necesitas</span>', 'sab
       <a class="linkrow rv" href="https://wa.me/{WA}?text={WA_TXT}" rel="noopener" data-track="whatsapp_info"><div><span>WhatsApp</span><strong>+57 323 933 5820</strong></div>{OUTL}</a>
       <a class="linkrow rv" href="mailto:Xuacharace2026@gmail.com" style="--d:1"><div><span>Correo</span><strong>Xuacharace2026@gmail.com</strong></div>{OUTL}</a>
       <a class="linkrow rv" href="https://www.instagram.com/xuacharace" rel="noopener"><div><span>Instagram</span><strong>@xuacharace</strong></div>{OUTL}</a>
-      <a class="linkrow rv" href="https://maps.app.goo.gl/X3mqiQ79FsT1rPMZA" rel="noopener" style="--d:1"><div><span>Punto de partida</span><strong>Parque Cagua, Soacha</strong></div>{OUTL}</a>
+      <a class="linkrow rv" href="https://maps.app.goo.gl/abiYoCx13e48va9s5" rel="noopener" style="--d:1"><div><span>Punto de partida</span><strong>Unidad Deportiva Centro Cívico, Soacha</strong></div>{OUTL}</a>
     </div>
     <div class="head" style="margin:56px 0 20px"><span class="eyebrow rv">Documentos de referencia</span></div>
     <div class="links two">
@@ -324,9 +324,9 @@ INFO = phero('Información', ['Lo que', '<span class="l">necesitas</span>', 'sab
   </div>
 </section>"""
 
-D = 'Carrera de MTB en Soacha, Cundinamarca. Competencia de 40 km y travesía de 25 km.'
+D = 'Carrera de MTB en Soacha, Cundinamarca, el 18 de abril de 2027. Competencia de 40 km y travesía de 25 km.'
 for f, t, d, b in [('index.html', 'XUACHA RACE 2027 · Carrera MTB en Soacha', D, HOME),
-                   ('recorrido.html', 'Recorrido · XUACHA RACE 2027', 'Competencia 40 km y travesía 25 km desde el Parque Cagua de Soacha.', RUTA),
+                   ('recorrido.html', 'Recorrido · XUACHA RACE 2027', 'Competencia 40 km y travesía 25 km desde la Unidad Deportiva Centro Cívico de Soacha.', RUTA),
                    ('experiencia.html', 'Experiencia · XUACHA RACE 2027', 'Lo que incluye la inscripción a XUACHA RACE.', EXP),
                    ('info.html', 'Información · XUACHA RACE 2027', 'Pagos en cuotas, inscripción, preguntas frecuentes y contacto de XUACHA RACE.', INFO)]:
     (OUT / f).write_text(page(f, t, d, b, None), encoding='utf-8')

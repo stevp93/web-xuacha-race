@@ -1,5 +1,15 @@
 # Cambios
 
+## 2027.3 · 30 de noviembre de 2026 · correcciones de contenido de la portada
+
+- Eslogan nuevo: «Xuacha, el legado de los Dioses» (película de portada, cinta y pie de página).
+- Fecha oficial: domingo 18 de abril de 2027 (portada, llamado final, preguntas frecuentes y descripción para buscadores).
+- Punto de partida: Unidad Deportiva Centro Cívico de Soacha (https://maps.app.goo.gl/abiYoCx13e48va9s5), en lugar del Parque Cagua.
+- Se retiran las menciones a «sur de la sabana», «ascensos largos» y «bajadas/descensos técnicos».
+- Se retira «Asistencia mecánica» de lo que incluye la inscripción.
+- Las rutas en móvil y pantallas táctiles pasan a carrusel horizontal nativo (deslizar con el dedo, con
+  ajuste por tarjeta); el scroll vertical ya no desplaza las tarjetas. En escritorio no cambia.
+
 ## 2027.2 · 20 de noviembre de 2026 · auditoría de seguridad y pruebas de extremo a extremo
 
 Pruebas: 37 de integración (13 nuevas de regresión) y 21 de extremo a extremo con navegador

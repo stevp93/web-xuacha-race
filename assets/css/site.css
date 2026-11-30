@@ -367,3 +367,22 @@ img, svg, canvas { display: block; max-width: 100%; }
     .hscroll .row { flex-direction: column; width: auto; transform: none; } .panel, .panel.text { width: auto; }
     .hud .hint, .hud .track { display: none; }
 }
+
+/* ---------- rutas en móvil/táctil: carrusel horizontal nativo (sin convertir scroll vertical en horizontal) ---------- */
+.hscroll .lbl b { display: inline-flex; align-items: baseline; gap: 14px; }
+.hscroll .swipe { display: none; color: var(--lime); }
+@media (max-width: 900px), (hover: none) and (pointer: coarse) {
+    .hscroll { height: auto; }
+    .hscroll .pin { position: relative; height: auto; overflow: visible; padding-block: clamp(48px, 10vw, 80px); gap: 20px; }
+    .hscroll .row {
+        flex-direction: row; width: auto; transform: none; will-change: auto;
+        overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scroll-padding-inline: var(--gutter);
+        overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 4px;
+    }
+    .hscroll .row::-webkit-scrollbar { display: none; }
+    .hscroll .row::after { content: ''; flex: none; width: 1px; }
+    .hscroll .panel { scroll-snap-align: start; width: 84vw; height: min(68svh, 560px); }
+    .hscroll .panel.text { width: 78vw; }
+    .hscroll .panel img { transform: scale(1.08); }
+    .hscroll .swipe { display: inline; }
+}

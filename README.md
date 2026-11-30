@@ -16,7 +16,8 @@ Desarrollo: [SP Automatizaciones](https://stevp93.github.io/SP-AUTOMATIZACIONES-
 | Seguridad | Auditado el 20 de noviembre de 2026: 37 pruebas de integración y 21 de extremo a extremo ([`CHANGELOG.md`](CHANGELOG.md)) |
 | API de cobro en Supabase | Desplegada y probada; sin llaves de pasarela |
 | **Plataforma de pagos** | **Pendiente de definir.** Hay un adaptador de Wompi implementado; ver [`backend/README.md`](backend/README.md) |
-| Fecha y valores de la edición 2027 | Por anunciar (el sitio no los muestra a propósito) |
+| Fecha de la edición 2027 | Domingo 18 de abril de 2027 · salida en la Unidad Deportiva Centro Cívico |
+| Valores de la edición 2027 | Por anunciar (el sitio no los muestra a propósito) |
 
 Mientras no se defina la pasarela, la API rechaza nuevas inscripciones (`registration_open = false`)
 y responde 503 a cualquier intento de pago. El sitio público no depende de esto.

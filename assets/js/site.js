@@ -135,9 +135,28 @@
 
   // ---------- desplazamiento horizontal ----------
   var hs = $$('.hscroll');
+  // En móvil/táctil las rutas son un carrusel nativo que se desliza con el dedo:
+  // el scroll vertical ya no mueve las tarjetas (generaba confusión).
+  var swipeMQ = W.matchMedia('(max-width: 900px), (hover: none) and (pointer: coarse)');
+  function setCount(row, counter, k) {
+    if (!counter) return;
+    var n = $$('.panel', row).length;
+    counter.textContent = String(Math.min(n, k)).padStart(2, '0') + ' / ' + String(n).padStart(2, '0');
+  }
+  hs.forEach(function (sec) {
+    var row = $('.row', sec), counter = $('[data-hcount]', sec);
+    row.addEventListener('scroll', function () {
+      if (!swipeMQ.matches) return;
+      var ps = $$('.panel', row), rl = row.getBoundingClientRect().left, k = 0, best = Infinity;
+      ps.forEach(function (pn, i) { var d = Math.abs(pn.getBoundingClientRect().left - rl); if (d < best) { best = d; k = i; } });
+      if (row.scrollLeft + row.clientWidth >= row.scrollWidth - 4) k = ps.length - 1;
+      setCount(row, counter, k + 1);
+    }, { passive: true });
+    swipeMQ.addEventListener('change', function () { row.style.removeProperty('--x'); row.scrollLeft = 0; setCount(row, counter, 1); });
+  });
   function updateH() {
     hs.forEach(function (sec) {
-      if (reduce) return;
+      if (reduce || swipeMQ.matches) return;
       var row = $('.row', sec), counter = $('[data-hcount]', sec);
       var r = sec.getBoundingClientRect(), total = sec.offsetHeight - vh();
       var p = clamp(-r.top / total, 0, 1), dist = row.scrollWidth - W.innerWidth;
