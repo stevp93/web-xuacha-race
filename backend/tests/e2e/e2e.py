@@ -210,7 +210,7 @@ def sitio_publico(run):
     for mobile in (False, True):
         ctx = run.context(mobile=mobile)
         page = ctx.new_page()
-        for path in ['index.html', 'recorrido.html', 'experiencia.html', 'info.html', 'privacidad.html', 'terminos.html']:
+        for path in ['index.html', 'recorrido.html', 'experiencia.html', 'info.html', 'privacidad.html', 'terminos.html', 'reglamento.html']:
             page.goto(f'{SITE}/{path}', wait_until='networkidle')
             page.wait_for_timeout(500)
             page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
@@ -766,12 +766,19 @@ def paginas_legales(run):
         ctx = run.context(mobile=mobile)
         page = ctx.new_page()
         for path, must in [('privacidad.html', ['responsable', 'datos', 'finalidades', 'sensibles', 'menores', 'derechos', 'procedimiento', 'cookies', 'conservacion']),
-                           ('terminos.html', ['organizador', 'precio', 'pago-seguro', 'retracto', 'reversion', 'pqr'])]:
+                           ('terminos.html', ['organizador', 'precio', 'devoluciones', 'pago-seguro', 'retracto', 'reversion', 'pqr']),
+                           ('reglamento.html', ['evento', 'participacion', 'inscripcion', 'jersey', 'devoluciones', 'kit', 'agenda', 'categorias', 'equipo', 'descalificaciones', 'datos', 'pqr'])]:
             page.goto(f'{SITE}/{path}', wait_until='networkidle')
             for sid in must:
                 assert page.query_selector(f'.doc section#{sid}'), f'{path}: falta la sección {sid}'
                 assert page.query_selector(f'.toc a[href="#{sid}"]'), f'{path}: el índice no enlaza {sid}'
             assert 'No captamos datos de pago' in page.text_content('.doc')
+            if path != 'privacidad.html':
+                pqr = page.text_content('.doc section#pqr')
+                assert 'solo por correo electrónico' in pqr and 'WhatsApp' in pqr, f'{path}: la sección de PQR no dice que es solo por correo'
+            if path == 'reglamento.html':
+                assert page.query_selector('a[href="Documentos/Reglamento-XUACHA-RACE-2027.pdf"]'), 'el reglamento no enlaza el PDF'
+                assert 'patrocinadores' in page.text_content('.doc section#datos')
             assert page.query_selector('.legalbar a[href="https://www.sic.gov.co"]'), 'falta el enlace a la SIC'
             assert overflow(page) <= 0, f'{path} desborda ({overflow(page)} px, móvil={mobile})'
             # Ningún texto se sale de su caja en la tarjeta de identidad.
@@ -789,6 +796,7 @@ def formulario_avisos_legales(run):
     opts = page.eval_on_selector_all('#doc_type option, #rec_doc_type option', 'os => os.map(o => o.value)')
     assert 'TI' not in opts, opts
     assert page.query_selector('.check a[href="privacidad.html"]'), 'la autorización no enlaza la política'
+    assert page.query_selector('#view-pago .check a[href="reglamento.html"]'), 'la aceptación no enlaza el reglamento'
     assert page.query_selector('#privacy-notice'), 'falta el aviso de privacidad junto a la autorización'
     st, out, _ = api('POST', '/registrations', dict(person(), doc_type='TI', consent=True))
     assert st == 422 and out['error']['code'] == 'ADULTS_ONLY', out

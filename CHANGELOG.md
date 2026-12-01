@@ -1,5 +1,32 @@
 # Cambios
 
+## 2027.6 · 1 de diciembre de 2026 · reglamento 2027, PQR por correo y WhatsApp conectado
+
+### Reglamento 2027
+- Nueva página `reglamento.html` y PDF para descargar (`Documentos/Reglamento-XUACHA-RACE-2027.pdf`,
+  con `tools/pdf_reglamento.py`), a partir del reglamento 2026 con los datos de 2027: domingo 18 de
+  abril, salida en la Unidad Deportiva Centro Cívico, Competencia 40 km y Travesía 25 km,
+  categorías del formulario, regla del jersey, reserva no reembolsable y cambios por correo hasta
+  el miércoles 14 de abril.
+- Se corrigieron las cláusulas que la ley no permite: la exoneración total y la renuncia a
+  demandar pasan a una declaración de riesgos que deja a salvo la responsabilidad legal del
+  organizador; «sin devoluciones» queda sin limitar el retracto ni la reversión; se retiró la
+  entrega de teléfonos y correos a patrocinadores.
+- El formulario, los términos, la información y el pie de página enlazan el reglamento 2027.
+
+### PQR solo por correo
+- Términos, política de datos, preguntas frecuentes y reglamento: las peticiones, quejas y
+  reclamos (incluidos retracto, reversión, cambios y datos personales) se reciben solo en
+  Xuacharace2026@gmail.com con el asunto «PQR». El WhatsApp da información general.
+
+### WhatsApp
+- El bot de la instancia Asistente SPA (323 933 5820) pasa de SFMTB a XUACHA RACE 2027: prompt
+  nuevo (sin valores, sin datos de pago por chat, PQR por correo, mensajes automáticos de las
+  inscripciones) y publicado en n8n. La configuración de SFMTB queda en el historial del flujo.
+- Nuevo flujo «Xuacha Race · Cobro» en n8n para entregar la cola de mensajes de la API por el mismo
+  número, sin pausar el bot y con registro en el CRM. Queda sin publicar hasta que la
+  `INTERNAL_API_KEY` esté en Supabase.
+
 ## 2027.5 · 1 de diciembre de 2026 · modo prueba, trazabilidad, pagos por QR o transferencia y regla del jersey
 
 Pruebas: 57 de integración (10 nuevas) y 30 de extremo a extremo (5 nuevas). Migración

@@ -17,3 +17,6 @@ _to_delete/
 
 # Python
 __pycache__/
+
+# Versión imprimible del reglamento (la genera tools/generar_paginas.py)
+tools/reglamento-imprimible.html

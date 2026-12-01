@@ -23,6 +23,7 @@ EMAIL = 'Xuacharace2026@gmail.com'
 WA_SHOW = '+57 323 933 5820'
 LEGAL_VERSION = '2026-12-01'           # debe coincidir con POLICY_VERSION y TERMS_VERSION del backend
 LEGAL_DATE = '1 de diciembre de 2026'
+REGLAMENTO_PDF = 'Documentos/Reglamento-XUACHA-RACE-2027.pdf'
 LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-2a2 2 0 0 1 4 0v2h-4V7Zm3 9.7V18h-2v-1.3a2 2 0 1 1 2 0Z"/></svg>'
 
 def page(file, title, desc, body, track):
@@ -82,7 +83,7 @@ def page(file, title, desc, body, track):
     <div class="legalbar">
       <p class="paysafe">{LOCK}<span>Esta web no recibe ni guarda datos de tarjetas, claves ni cuentas bancarias: pagas directamente en la página segura de la pasarela de pagos o en la app de tu banco.</span></p>
       <nav aria-label="Información legal">
-        <a href="terminos.html"{" aria-current=\"page\"" if file == 'terminos.html' else ""}>Términos y condiciones</a><a href="privacidad.html"{" aria-current=\"page\"" if file == 'privacidad.html' else ""}>Política de datos</a><button type="button" data-cookies>Cookies</button><a href="https://www.sic.gov.co" rel="noopener">Superintendencia de Industria y Comercio</a>
+        <a href="reglamento.html"{" aria-current=\"page\"" if file == 'reglamento.html' else ""}>Reglamento 2027</a><a href="terminos.html"{" aria-current=\"page\"" if file == 'terminos.html' else ""}>Términos y condiciones</a><a href="privacidad.html"{" aria-current=\"page\"" if file == 'privacidad.html' else ""}>Política de datos</a><button type="button" data-cookies>Cookies</button><a href="https://www.sic.gov.co" rel="noopener">Superintendencia de Industria y Comercio</a>
       </nav>
     </div>
     <div class="base">
@@ -322,6 +323,8 @@ FAQ = [('¿Cuándo es la edición 2027 y cuánto cuesta?', 'La carrera es el dom
        ('Empecé mi inscripción y no la terminé. ¿Qué hago?', 'Abre el enlace que te enviamos por WhatsApp, o entra a Inscripción, elige "Ya empecé mi inscripción" y escribe tu documento. Te enviamos un código para retomarla donde quedó.'),
        ('Tengo un código de descuento. ¿Dónde lo uso?', 'En el paso "Tu carrera". Si lo recibiste como enlace o QR, al abrirlo el código se aplica solo.'),
        ('¿Hay devoluciones?', 'No hacemos devoluciones por desistimiento, inasistencia o por no completar el pago a tiempo. La ley sí te da derecho de retracto: dentro de los 5 días hábiles siguientes a tu primer pago puedes desistir y te devolvemos todo lo pagado. Los detalles están en los <a href="terminos.html#devoluciones">Términos y condiciones</a>.'),
+       ('¿Cómo presento una petición, queja o reclamo?', f'Solo por correo electrónico, a <a href="mailto:{EMAIL}?subject=PQR">{EMAIL}</a>, con el asunto «PQR». Por ahí también se piden el retracto, los cambios después de pagar y las autorizaciones para reclamar kits. Te respondemos en máximo 15 días hábiles. Por WhatsApp te damos información general, pero no radicamos PQR.'),
+       ('¿Dónde está el reglamento?', 'En el <a href="reglamento.html">Reglamento XUACHA RACE 2027</a>, que también puedes descargar en PDF. Lo aceptas al pagar tu inscripción.'),
        ('¿Qué hacen con mis datos?', 'Los usamos para tu inscripción, tus pagos y los mensajes de la carrera. No los vendemos, y tu teléfono y tu correo nunca se entregan a patrocinadores. La EPS es opcional y se borra 30 días después del evento. Todo está en la <a href="privacidad.html">Política de tratamiento de datos</a>.')]
 INFO = phero('Información', ['Lo que', '<span class="l">necesitas</span>', 'saber'], 'Pagos, cuotas, inscripción y contacto.', 'scene-1.webp') + f"""
 <section class="section">
@@ -335,13 +338,13 @@ INFO = phero('Información', ['Lo que', '<span class="l">necesitas</span>', 'sab
     <div class="head"><span class="eyebrow rv">Contacto</span><h2 class="h2 split"><span class="line"><span>Hablemos</span></span></h2></div>
     <div class="links two">
       <a class="linkrow rv" href="https://wa.me/{WA}?text={WA_TXT}" rel="noopener" data-track="whatsapp_info"><div><span>WhatsApp</span><strong>+57 323 933 5820</strong></div>{OUTL}</a>
-      <a class="linkrow rv" href="mailto:Xuacharace2026@gmail.com" style="--d:1"><div><span>Correo</span><strong>Xuacharace2026@gmail.com</strong></div>{OUTL}</a>
+      <a class="linkrow rv" href="mailto:Xuacharace2026@gmail.com" style="--d:1"><div><span>Correo y PQR</span><strong>Xuacharace2026@gmail.com</strong></div>{OUTL}</a>
       <a class="linkrow rv" href="https://www.instagram.com/xuacharace" rel="noopener"><div><span>Instagram</span><strong>@xuacharace</strong></div>{OUTL}</a>
       <a class="linkrow rv" href="https://maps.app.goo.gl/abiYoCx13e48va9s5" rel="noopener" style="--d:1"><div><span>Punto de partida</span><strong>Unidad Deportiva Centro Cívico, Soacha</strong></div>{OUTL}</a>
     </div>
     <div class="head" style="margin:56px 0 20px"><span class="eyebrow rv">Documentos de referencia</span></div>
     <div class="links two">
-      <a class="linkrow rv" href="Documentos/ReglamentoXR.pdf" rel="noopener"><div><span>PDF · Edición 2026</span><strong>Reglamento</strong></div>{OUTL}</a>
+      <a class="linkrow rv" href="reglamento.html"><div><span>Edición 2027</span><strong>Reglamento</strong></div>{ARROW}</a>
       <a class="linkrow rv" href="Documentos/LIBRO%20DE%20RUTA%20XR%20.pdf" rel="noopener" style="--d:1"><div><span>PDF · Edición 2026</span><strong>Libro de ruta</strong></div>{OUTL}</a>
       <a class="linkrow rv" href="terminos.html"><div><span>Inscripción y pago</span><strong>Términos y condiciones</strong></div>{ARROW}</a>
       <a class="linkrow rv" href="privacidad.html" style="--d:1"><div><span>Ley 1581 de 2012</span><strong>Política de datos</strong></div>{ARROW}</a>
@@ -385,7 +388,7 @@ def legal(eyebrow, h1, lead, sections):
 PRIVACIDAD = legal('Información legal', 'Política de tratamiento<br><span class="o">de datos personales</span>',
     'Qué datos tuyos usamos para inscribirte a XUACHA RACE, para qué, con quién los compartimos y cómo ejercer tus derechos. Se rige por la Ley 1581 de 2012 y el Decreto 1377 de 2013, hoy compilado en el Decreto 1074 de 2015.', [
     ('responsable', 'Responsable del tratamiento', f'''<p>El responsable de tus datos es:</p>{IDCARD}
-<p>Las consultas y los reclamos sobre datos personales los atiende el equipo organizador en esos mismos canales.</p>'''),
+<p>Las consultas y los reclamos sobre datos personales los atiende el equipo organizador, solo por correo electrónico (ver <a href="#procedimiento">Cómo ejercerlos</a>).</p>'''),
     ('datos', 'Qué datos tratamos', f'''<ul>
 <li><strong>Para inscribirte:</strong> nombre completo, tipo y número de documento, correo y número de WhatsApp.</li>
 <li><strong>De tu carrera:</strong> distancia y categoría (que reflejan tu rango de edad y tu sexo), el código de descuento si usas uno, el plan de pago y el estado de tus pagos: valor, fecha, referencia y medio de pago.</li>
@@ -434,7 +437,7 @@ PRIVACIDAD = legal('Información legal', 'Política de tratamiento<br><span clas
 <li>Revocar la autorización o pedir que suprimamos tus datos, salvo los que debamos conservar por un deber legal o contractual, como los soportes de los pagos.</li>
 <li>Presentar quejas ante la Superintendencia de Industria y Comercio, después de haber hecho tu consulta o reclamo ante nosotros.</li>
 </ul>'''),
-    ('procedimiento', 'Cómo ejercerlos', f'''<p>Escríbenos a <a href="mailto:{EMAIL}?subject=Datos%20personales">{EMAIL}</a> con el asunto «Datos personales», o por <a href="https://wa.me/{WA}" rel="noopener">WhatsApp</a>. Incluye tu nombre, tu documento, lo que pides y cómo quieres que te respondamos. Antes de entregar o cambiar datos verificamos tu identidad.</p>
+    ('procedimiento', 'Cómo ejercerlos', f'''<p>Las consultas y los reclamos se reciben <strong>solo por correo electrónico</strong>: escríbenos a <a href="mailto:{EMAIL}?subject=PQR%20datos%20personales">{EMAIL}</a> con el asunto «PQR datos personales». Incluye tu nombre, tu documento, lo que pides y cómo quieres que te respondamos. Antes de entregar o cambiar datos verificamos tu identidad. El WhatsApp del evento da información general, pero no recibe estas solicitudes.</p>
 <ul>
 <li><strong>Consultas:</strong> te respondemos en máximo 10 días hábiles. Si no es posible, te explicamos el motivo y te respondemos dentro de los 5 días hábiles siguientes.</li>
 <li><strong>Reclamos</strong> (corregir, actualizar, suprimir o revocar): te respondemos en máximo 15 días hábiles, prorrogables hasta por 8 días hábiles más con aviso. Si al reclamo le falta información, te la pedimos dentro de los 5 días siguientes; si pasan 2 meses sin que la envíes, se entiende que desististe. Mientras lo resolvemos, el dato queda marcado como «reclamo en trámite».</li>
@@ -448,16 +451,173 @@ PRIVACIDAD = legal('Información legal', 'Política de tratamiento<br><span clas
     ('cambios', 'Cambios a esta política', '''<p>Cada versión se publica en esta página con su fecha, y guardamos la versión que autorizaste. Si cambian el responsable o las finalidades, te avisaremos por WhatsApp o correo antes de aplicar el cambio y, si cambia la finalidad, te pediremos una nueva autorización.</p>'''),
 ])
 
+MAPA = 'https://maps.app.goo.gl/abiYoCx13e48va9s5'
+REGLAMENTO_SECCIONES = [
+    ('evento', 'El evento', f'''<p>XUACHA RACE 2027 es la segunda edición de la carrera de ciclomontañismo de Soacha, Cundinamarca: «Xuacha, el legado de los Dioses». Se corre el <strong>domingo 18 de abril de 2027</strong>, con salida en la <a href="{MAPA}" rel="noopener">Unidad Deportiva Centro Cívico de Soacha</a>, en dos recorridos a elección: <strong>Competencia de 40 km</strong> y <strong>Travesía de 25 km</strong>, aproximadamente. Los recorridos pasan por calles, carreteras veredales y senderos del municipio; el trazado definitivo, la meta y los horarios se confirman en el libro de ruta 2027.</p>
+<p>Lo organiza el Comité Organizador de XUACHA RACE (en este reglamento, «la organización»), cuyos datos están en los <a href="terminos.html#organizador">Términos y condiciones</a>. Para correr hay que completar la inscripción y cumplir este reglamento.</p>'''),
+    ('participacion', 'Participación y riesgos', '''<p>Cada participante corre de manera voluntaria y declara que:</p>
+<ul>
+<li>es mayor de 18 años: XUACHA RACE no está diseñado para menores de edad;</li>
+<li>tiene habilidades intermedias de ciclomontañismo y buenas condiciones médicas, físicas y mentales para la distancia que elige;</li>
+<li>tiene EPS o seguro médico vigente;</li>
+<li>conoce los riesgos propios de la actividad, entre ellos caídas, accidentes, lesiones, daños a la bicicleta y a otros bienes, el clima, el tránsito vehicular, el estado del terreno y los hechos de terceros, y los asume.</li>
+</ul>
+<p>La organización responde por lo que la ley le asigna: el montaje del evento, la señalización, el personal de apoyo, la atención de emergencias y el seguro de accidentes que incluye la inscripción. No responde por los daños que se originen en los riesgos propios de la actividad, en las acciones u omisiones del participante o en hechos de terceros fuera de su control. Nada de este reglamento implica renunciar a los derechos que la ley reconoce al participante como consumidor.</p>
+<p>La organización puede revocar la inscripción o descalificar a quien incumpla este reglamento de forma grave o tenga conductas que afecten la seguridad o el buen desarrollo del evento. En ese caso no hay devolución del valor pagado.</p>'''),
+    ('inscripcion', 'Inscripción y pago', f'''<ul>
+<li>La inscripción es personal e intransferible y se hace solo en <a href="inscripcion.html">www.xuacharace.com/inscripcion.html</a>, con cédula de ciudadanía, cédula de extranjería o pasaporte. Está prohibido suplantar a otra persona.</li>
+<li>El valor, los medios de pago y las fechas se publican con la apertura de inscripciones y se ven en el resumen antes de pagar.</li>
+<li>Se puede pagar completo o en dos cuotas: una reserva y el saldo hasta la fecha límite. Con la reserva el cupo queda reservado; la inscripción queda confirmada cuando se paga el total.</li>
+<li>Si el saldo no se paga a tiempo, la inscripción vence, el cupo se libera y <strong>la reserva no se devuelve</strong>.</li>
+<li>Los códigos de descuento tienen vigencia y cupos, pueden ser personales y se validan de nuevo al pagar.</li>
+</ul>
+<p>El detalle del pago, el retracto y la reversión está en los <a href="terminos.html">Términos y condiciones</a>.</p>{NOPAY}'''),
+    ('jersey', 'Jersey oficial', '''<p>El jersey oficial se fabrica por adelantado. Se incluye en las inscripciones que quedan <strong>pagadas por completo a más tardar en la fecha de cierre de inscripciones con jersey</strong>, que se publica con la apertura. La talla se elige al inscribirse y se puede cambiar en la página de la inscripción hasta esa fecha; después no se cambia. Quien se inscribe o termina de pagar después del cierre conserva su cupo y lo demás que incluye la inscripción, sin jersey.</p>'''),
+    ('devoluciones', 'Devoluciones, cambios y cesiones', f'''<ul>
+<li>No hay devoluciones de dinero por desistimiento, inasistencia, cambio de planes, motivos personales o de salud del participante, ni por no completar el pago, y la inscripción no se aplaza para otra edición.</li>
+<li>Esto no limita los derechos que la ley no permite renunciar: el derecho de retracto dentro de los 5 días hábiles siguientes al primer pago, la reversión del pago y los demás del Estatuto del Consumidor (Ley 1480 de 2011), incluidos los que correspondan si el evento no se realiza. Si el evento se aplaza, la inscripción sigue vigente para la nueva fecha.</li>
+<li>Antes de pagar, cada participante cambia su distancia y su categoría en la página. Después de pagar, los cambios de distancia o categoría y la cesión del cupo a otro corredor (solo por fuerza mayor comprobada) se piden por correo electrónico a <a href="mailto:{EMAIL}?subject=PQR%20cambio">{EMAIL}</a> y deben quedar aprobados antes del <strong>miércoles 14 de abril de 2027</strong>. La cesión no cambia la talla del jersey si ya pasó su cierre.</li>
+</ul>'''),
+    ('kit', 'Lo que incluye y entrega de kits', f'''<p>La lista definitiva de lo incluido se publica con la apertura de inscripciones. Para 2027 se prevé:</p>
+<ul>
+<li>Número de corredor y chip de cronometraje.</li>
+<li>Medalla finisher.</li>
+<li>Recorridos señalizados y personal de orientación en los cruces.</li>
+<li>Puntos de hidratación.</li>
+<li>Almuerzo al terminar.</li>
+<li>Seguro de accidentes durante la carrera.</li>
+<li>Fotografías de la jornada.</li>
+<li>Personal médico, ambulancia, organismos de socorro y carro escoba.</li>
+<li>Premiación por categoría.</li>
+<li>Jersey oficial, según la regla del <a href="#jersey">jersey</a>.</li>
+</ul>
+<p>No incluye parqueadero ni asistencia mecánica.</p>
+<p><strong>Entrega de kits.</strong> Los kits se entregan en los días previos a la carrera; la fecha, el lugar y el horario se informan por correo y por el grupo de WhatsApp de inscritos. <strong>El día de la carrera no se entregan kits.</strong> El inscrito presenta su cédula para reclamarlo. Si no puede ir, autoriza a otra persona por correo a <a href="mailto:{EMAIL}?subject=Autorizaci%C3%B3n%20kit">{EMAIL}</a> con nombre completo, cédula y teléfono suyos y de quien lo reclama; esa persona presenta su cédula al recogerlo.</p>'''),
+    ('agenda', 'Agenda del día de la carrera', '''<p>Domingo 18 de abril de 2027, Unidad Deportiva Centro Cívico de Soacha. Horario previsto, que se confirma en el libro de ruta:</p>
+<ul>
+<li><strong>7:00 a 7:30 a. m.:</strong> ubicación de los participantes en su corral de salida.</li>
+<li><strong>8:00 a. m.:</strong> salida de la Competencia por categorías, cada 5 minutos; al final sale la Travesía.</li>
+<li><strong>2:00 p. m.:</strong> premiación y cierre del evento.</li>
+</ul>
+<p>Quien llegue después de su hora de salida puede correr ubicándose al final, detrás de la Travesía. El escenario es un espacio público: se prohíbe el consumo de bebidas alcohólicas y de sustancias psicoactivas, según el Código Nacional de Seguridad y Convivencia Ciudadana (Ley 1801 de 2016) y las normas de Soacha. Si hay parqueadero, lo administra un tercero, tiene su propio costo y la organización no responde por los objetos dejados en los vehículos. Al llegar a la meta, la empresa de cronometraje recoge los chips.</p>'''),
+    ('categorias', 'Distancias, categorías y premiación', '''<p>Las categorías dependen del sexo, la edad y la distancia; cada participante elige la suya al inscribirse.</p>
+<p><strong>Competencia 40 km</strong>, con más de 1.500 m de desnivel positivo (referencia 2026):</p>
+<ul>
+<li>Open Femenino: 18 a 29 años.</li>
+<li>Master A Femenino: 30 años en adelante.</li>
+<li>Open Masculino: 18 a 29 años.</li>
+<li>Master A Masculino: 30 a 39 años.</li>
+<li>Master B Masculino: 40 a 49 años.</li>
+<li>Master C Masculino: 50 años en adelante.</li>
+</ul>
+<p>Se premian los tres primeros lugares de cada categoría con trofeos y obsequios. Las categorías que completen un mínimo de 15 inscritos reciben además un incentivo en efectivo.</p>
+<p><strong>Travesía 25 km</strong>, con más de 900 m de desnivel positivo (referencia 2026): categorías Femenino y Masculino. Se premian con obsequios los tres primeros hombres y las tres primeras mujeres.</p>'''),
+    ('recorrido', 'Recorrido, puntos de corte y señalización', '''<ul>
+<li>Los recorridos están marcados con cal, señales y personal de orientación en los cruces importantes. Cada participante debe seguir la señalización.</li>
+<li>La organización envía los archivos GPX por correo y por el grupo de WhatsApp de inscritos antes del evento; pueden cambiar a última hora por clima o seguridad.</li>
+<li>La Competencia tiene puntos de corte con hora límite, que se informan en el libro de ruta y antes de la salida. Quien no llegue a tiempo es desviado a la ruta corta y su tiempo no cuenta en la clasificación de la Competencia.</li>
+<li>Las vías, en especial las veredales, no están cerradas al tránsito: cada participante respeta las normas de tránsito y rueda por el costado derecho.</li>
+<li>Hay jueces de carrera a lo largo de la Competencia. Se recomienda a quienes aspiren al podio registrar su recorrido en Strava, que solo se usa para validar el recorrido si hay una reclamación.</li>
+</ul>'''),
+    ('obligaciones', 'Obligaciones de los participantes', '''<ul>
+<li>Cumplir los horarios y llevar el número en la parte frontal de la bicicleta y la manilla de identificación; sin ellos no hay hidratación.</li>
+<li>Firmar la declaración de conocimiento de riesgos que se entrega con el kit.</li>
+<li>Acatar las indicaciones del personal de logística, de la Policía Nacional y de los organismos de socorro.</li>
+<li>No ir acompañado de vehículos o motocicletas particulares ni de personas que no estén inscritas.</li>
+<li>Cuidar el medio ambiente: arrojar basura en la ruta se sanciona con 2 horas en el tiempo. En los puntos de hidratación se llenan caramañolas o termos; no se entregan botellas ni bolsas plásticas.</li>
+<li>Informar cualquier novedad o situación de riesgo en el punto de control más cercano, al personal de la organización o en el grupo oficial de WhatsApp del evento.</li>
+<li>Si se retira de la carrera, avisarlo en un punto de control o a los números de emergencia que se publican en el libro de ruta.</li>
+<li>No promover ni facilitar la participación de personas no inscritas ni compartir con ellas la hidratación del evento.</li>
+</ul>
+<p>Quien recorra la ruta sin estar inscrito lo hace bajo su propia responsabilidad.</p>'''),
+    ('equipo', 'Bicicleta y equipo obligatorio', '''<ul>
+<li>Bicicleta de montaña en perfectas condiciones, con suspensión delantera como mínimo y rines de máximo 29 pulgadas, sin partes sueltas.</li>
+<li>Casco homologado de ciclismo, puesto durante todo el recorrido.</li>
+<li>Guantes y ropa adecuada para ciclismo.</li>
+<li>Kit de despinche (neumático o tubo, parches e inflador), herramienta y lubricante.</li>
+<li>Bloqueador solar.</li>
+<li>Número de corredor al frente de la bicicleta, sin modificarlo ni alterarlo.</li>
+</ul>
+<p>El personal de logística puede revisar las bicicletas en la salida y no deja salir a quien no tenga una bicicleta apta. Quien se quite el casco durante el recorrido es descalificado y retirado de la carrera.</p>'''),
+    ('resultados', 'Cronometraje, resultados y reclamaciones', f'''<p>El tiempo oficial es el que registra el chip de la empresa de cronometraje. El personal de logística anota el paso de los participantes a lo largo de los dos recorridos. Las reclamaciones sobre resultados se presentan solo por correo electrónico a <a href="mailto:{EMAIL}?subject=PQR%20resultados">{EMAIL}</a> con el asunto «PQR resultados». Mientras se resuelve una duda, la organización puede retener los trofeos y premios de esa categoría.</p>'''),
+    ('descalificaciones', 'Descalificaciones', '''<p>No conocer este reglamento no sirve de excusa. Es causa de descalificación:</p>
+<ul>
+<li>Tomar atajos, colgarse de vehículos o ser remolcado o empujado por un vehículo o una motocicleta.</li>
+<li>Agredir física o verbalmente a otro participante, a jueces, organizadores, personal de apoyo o público. Las faltas de respeto y el lenguaje obsceno dan lugar a un llamado de atención y, si se repiten, a la descalificación.</li>
+<li>Transitar en sentido contrario por la ruta durante el evento.</li>
+<li>Obstruir la meta o no despejar la ruta y la zona de meta una vez terminada la carrera.</li>
+<li>Desobedecer las indicaciones de la organización, de las autoridades o de los organismos de socorro.</li>
+<li>Promover o facilitar la participación de personas no inscritas.</li>
+<li>No usar el equipo de seguridad (casco y guantes) o no cumplir los requisitos mecánicos.</li>
+<li>Quitar, modificar o dañar las señales de la ruta.</li>
+<li>Ir acompañado por particulares durante la ruta.</li>
+<li>Incumplir de forma grave cualquier otra norma de este reglamento.</li>
+</ul>'''),
+    ('datos', 'Datos personales e imagen', '''<p>Los datos de cada participante se tratan según la <a href="privacidad.html">Política de tratamiento de datos personales</a>. Con su autorización, el nombre, el número, la categoría y el tiempo se publican en los resultados, y las fotos y los videos de la jornada se usan para divulgar el evento en los canales oficiales de XUACHA RACE. <strong>Los teléfonos y correos de los participantes no se entregan a patrocinadores</strong> ni a otras marcas.</p>'''),
+    ('pqr', 'Comunicaciones y PQR', f'''<p>La información oficial llega al correo y al WhatsApp registrados en la inscripción y por el grupo de WhatsApp de inscritos. El WhatsApp del evento, <a href="https://wa.me/{WA}" rel="noopener">{WA_SHOW}</a>, atiende preguntas generales.</p>
+<p><strong>Las peticiones, quejas y reclamos (PQR) se reciben solo por correo electrónico</strong>, a <a href="mailto:{EMAIL}?subject=PQR">{EMAIL}</a>, con el asunto «PQR», y se responden en máximo 15 días hábiles. Por ese mismo correo se piden el retracto, la reversión del pago, los cambios y cesiones después de pagar y las autorizaciones para reclamar kits.</p>'''),
+    ('aceptacion', 'Aceptación y cambios a este reglamento', f'''<p>Al aceptar los términos en la inscripción, cada participante declara que leyó y acepta este reglamento, que está publicado en www.xuacharace.com y se puede <a href="{REGLAMENTO_PDF}">descargar en PDF</a>. Por seguridad, clima o disposición de las autoridades, la organización puede ajustar horarios, recorridos, puntos de corte y logística, y lo informará por correo y por el grupo de WhatsApp de inscritos. Estos ajustes no cambian las condiciones de pago aceptadas ni los derechos que la ley reconoce.</p>'''),
+]
+REGLAMENTO = legal('Edición 2027', 'Reglamento<br><span class="o">XUACHA RACE 2027</span>',
+    f'Las reglas deportivas y logísticas de la segunda edición: recorridos, categorías, premiación, equipo obligatorio, kits, devoluciones y PQR. Lo aceptas al pagar tu inscripción. <a href="{REGLAMENTO_PDF}">Descargar en PDF</a>.',
+    REGLAMENTO_SECCIONES)
+
+
+def imprimible(secciones):
+    """Versión para imprimir o exportar a PDF (tools/pdf_reglamento.py): fondo claro y enlaces absolutos."""
+    import re as _re
+    cuerpo = ''.join(f'<section><h2><span>{i:02d}</span>{t}</h2>{h}</section>' for i, (_, t, h) in enumerate(secciones, 1))
+    cuerpo = _re.sub(r'href="(?!https?:|mailto:|#)([^"]+)"', r'href="https://www.xuacharace.com/\1"', cuerpo)
+    cuerpo = _re.sub(r'href="#([^"]+)"', r'href="https://www.xuacharace.com/reglamento.html#\1"', cuerpo)
+    cuerpo = cuerpo.replace(LOCK, '')
+    return f'''<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><title>Reglamento XUACHA RACE 2027</title>
+<link rel="stylesheet" href="../assets/css/fonts.css">
+<style>
+@page {{ size: Letter; margin: 22mm 18mm 20mm; }}
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; color: #1c1b18; font: 10.5pt/1.55 'Roboto', Arial, sans-serif; }}
+.marca {{ position: fixed; inset: 0; display: grid; place-items: center; z-index: -1; }}
+.marca img {{ width: 128mm; opacity: .07; }}
+header {{ padding-bottom: 6mm; margin-bottom: 6mm; border-bottom: 2px solid #ff5722; }}
+header img {{ height: 15mm; filter: brightness(0); }}
+h1 {{ margin: 4mm 0 1mm; font: 700 24pt/1.05 'Oswald', sans-serif; letter-spacing: .5px; text-transform: uppercase; }}
+.lema {{ margin: 0; font: 500 11pt/1.3 'Oswald', sans-serif; letter-spacing: 1px; color: #e64a19; text-transform: uppercase; }}
+.meta {{ margin: 2mm 0 0; font-size: 8.5pt; color: #6b6a63; }}
+section {{ break-inside: auto; margin-bottom: 5mm; }}
+h2 {{ margin: 0 0 2mm; font: 600 13pt/1.2 'Oswald', sans-serif; letter-spacing: .4px; text-transform: uppercase; break-after: avoid; }}
+h2 span {{ display: inline-block; min-width: 9mm; color: #ff5722; }}
+p, ul {{ margin: 0 0 2.5mm; }}
+ul {{ padding-left: 5mm; }}
+li {{ margin-bottom: 1mm; }}
+a {{ color: #1c1b18; text-decoration: underline; text-decoration-color: #ff5722; }}
+.callout {{ display: block; margin: 3mm 0; padding: 3mm 4mm; border-left: 3px solid #ff5722; background: rgba(255, 87, 34, .06); font-size: 9.5pt; }}
+.callout strong {{ display: block; margin-bottom: 1mm; }}
+.callout p {{ margin: 0; }}
+</style></head>
+<body>
+<div class="marca"><img src="../assets/img/brand/xr-logo.svg" alt=""></div>
+<header>
+  <img src="../assets/img/brand/xr-palabra.svg" alt="XUACHA RACE">
+  <h1>Reglamento XUACHA RACE 2027</h1>
+  <p class="lema">Xuacha, el legado de los Dioses · domingo 18 de abril de 2027 · Soacha</p>
+  <p class="meta">Versión {LEGAL_VERSION} · Vigente desde el {LEGAL_DATE} · www.xuacharace.com/reglamento.html</p>
+</header>
+{cuerpo}
+</body></html>
+'''
+
+
 TERMINOS = legal('Información legal', 'Términos y condiciones<br><span class="o">de inscripción y pago</span>',
     'Las reglas de la compra de tu inscripción a XUACHA RACE 2027 en www.xuacharace.com. Las aceptas antes de pagar y, con el primer pago aprobado, celebras con el organizador un contrato de prestación de servicios regido por la ley colombiana, en especial por el Estatuto del Consumidor (Ley 1480 de 2011).', [
-    ('organizador', 'Quién organiza y vende', f'''{IDCARD}<p>El reglamento de la edición, que se publica antes de abrir inscripciones, completa estas condiciones en lo deportivo y logístico.</p>'''),
-    ('servicio', 'Qué compras', '''<p>El cupo para correr XUACHA RACE 2027 el domingo 18 de abril de 2027, con salida en la Unidad Deportiva Centro Cívico de Soacha, en la distancia y la categoría que elijas, con lo que incluya la inscripción según la página <a href="experiencia.html">Experiencia</a> y el reglamento de la edición. El valor y la lista definitiva de lo incluido se publican con la apertura de inscripciones y se muestran antes de pagar.</p>
+    ('organizador', 'Quién organiza y vende', f'''{IDCARD}<p>El <a href="reglamento.html">Reglamento XUACHA RACE 2027</a> completa estas condiciones en lo deportivo y logístico.</p>'''),
+    ('servicio', 'Qué compras', '''<p>El cupo para correr XUACHA RACE 2027 el domingo 18 de abril de 2027, con salida en la Unidad Deportiva Centro Cívico de Soacha, en la distancia y la categoría que elijas, con lo que incluya la inscripción según la página <a href="experiencia.html">Experiencia</a> y el <a href="reglamento.html">reglamento de la edición</a>. El valor y la lista definitiva de lo incluido se publican con la apertura de inscripciones y se muestran antes de pagar.</p>
 <p><strong>Jersey oficial.</strong> Se fabrica por adelantado, así que se incluye solo en las inscripciones que quedan pagadas por completo a más tardar en la fecha de cierre de inscripciones con jersey. Esa fecha se publica con la apertura y aparece en el resumen antes de pagar y en los recordatorios. Si completas el pago después, conservas tu cupo y lo demás que incluye la inscripción, sin jersey. La talla que registras es la que se manda a fabricar y no se puede cambiar después del cierre.</p>'''),
     ('requisitos', 'Requisitos para inscribirte', '''<ul>
 <li>Ser mayor de 18 años.</li>
 <li>Tener EPS o seguro médico vigente.</li>
 <li>Dar datos verdaderos. La inscripción es personal e intransferible, salvo lo que permita el reglamento.</li>
-<li>Aceptar el reglamento de la edición 2027.</li>
+<li>Aceptar el <a href="reglamento.html">reglamento de la edición 2027</a>.</li>
 </ul>'''),
     ('proceso', 'Cómo se hace la inscripción', '''<ol>
 <li><strong>Tus datos:</strong> nombre, documento, correo y WhatsApp, con tu autorización para tratarlos.</li>
@@ -475,12 +635,12 @@ TERMINOS = legal('Información legal', 'Términos y condiciones<br><span class="
 </ul>'''),
     ('pago-seguro', 'Seguridad del pago', f'''{NOPAY}<p>Tu banco o la pasarela pueden pedirte validaciones adicionales. El organizador responde por la seguridad de los medios de pago que pone a tu disposición, propios o de terceros.</p>'''),
     ('devoluciones', 'Devoluciones', '''<p>Por política de la organización <strong>no hacemos devoluciones</strong> por desistimiento, inasistencia, cambio de planes o por no completar el pago a tiempo. Esta política no limita los derechos que la ley te reconoce y que no se pueden renunciar: el <a href="#retracto">derecho de retracto</a>, la <a href="#reversion">reversión del pago</a> y los demás del Estatuto del Consumidor, incluidos los que correspondan si el evento no se realiza.</p>'''),
-    ('retracto', 'Derecho de retracto', f'''<p>Como compras a distancia un servicio que empieza a prestarse más adelante, puedes retractarte <strong>dentro de los 5 días hábiles siguientes a tu primer pago</strong>, sin dar explicaciones (Ley 1480 de 2011, artículo 47). Escríbenos a <a href="mailto:{EMAIL}?subject=Retracto">{EMAIL}</a> o por WhatsApp con tu nombre, tu documento y la referencia de tu inscripción.</p>
+    ('retracto', 'Derecho de retracto', f'''<p>Como compras a distancia un servicio que empieza a prestarse más adelante, puedes retractarte <strong>dentro de los 5 días hábiles siguientes a tu primer pago</strong>, sin dar explicaciones (Ley 1480 de 2011, artículo 47). Pídelo por correo electrónico a <a href="mailto:{EMAIL}?subject=PQR%20retracto">{EMAIL}</a> con el asunto «PQR retracto», tu nombre, tu documento y la referencia de tu inscripción.</p>
 <p>Te devolvemos todo lo pagado, sin descuentos ni retenciones, a más tardar dentro de los 15 días calendario siguientes, por el mismo medio de pago o el que acordemos contigo.</p>'''),
-    ('reversion', 'Reversión del pago', '''<p>Si pagaste con tarjeta de crédito, débito u otro instrumento de pago electrónico y fuiste víctima de fraude, no hiciste la operación, o el servicio no se presta o no corresponde a lo que compraste, puedes pedir que se reverse el pago (Ley 1480 de 2011, artículo 51, y Decreto 587 de 2016). Dentro de los 5 días hábiles siguientes a que te enteres, presenta tu queja ante nosotros por correo o WhatsApp y, en ese mismo plazo, avisa a la entidad que emitió tu instrumento de pago.</p>'''),
-    ('cambios', 'Cambios, cesiones y cancelación', '''<p>Los cambios de distancia, categoría o titular después del pago y lo que ocurre si el evento se aplaza o se cancela se rigen por el reglamento de la edición 2027. Nada de lo que diga el reglamento limita los derechos que te reconoce la ley.</p>'''),
+    ('reversion', 'Reversión del pago', '''<p>Si pagaste con tarjeta de crédito, débito u otro instrumento de pago electrónico y fuiste víctima de fraude, no hiciste la operación, o el servicio no se presta o no corresponde a lo que compraste, puedes pedir que se reverse el pago (Ley 1480 de 2011, artículo 51, y Decreto 587 de 2016). Dentro de los 5 días hábiles siguientes a que te enteres, presenta tu queja ante nosotros por correo electrónico a <a href="mailto:{EMAIL}?subject=PQR%20reversi%C3%B3n">{EMAIL}</a> con el asunto «PQR reversión» y, en ese mismo plazo, avisa a la entidad que emitió tu instrumento de pago.</p>'''),
+    ('cambios', 'Cambios, cesiones y cancelación', '''<p>Antes de pagar puedes cambiar distancia y categoría en la página. Después del pago, los cambios de distancia o categoría y la cesión del cupo se piden por correo electrónico y se rigen por el <a href="reglamento.html#devoluciones">reglamento de la edición 2027</a>, igual que lo que ocurre si el evento se aplaza o se cancela. Nada de lo que diga el reglamento limita los derechos que te reconoce la ley.</p>'''),
     ('mensajes', 'Mensajes que te enviamos', '''<p>Por WhatsApp y correo solo te escribimos sobre tu inscripción. Las confirmaciones de pago y el código que pidas para retomarla llegan en el momento. Los recordatorios y demás avisos llegan de lunes a viernes de 8:00 a. m. a 6:00 p. m. y los sábados de 8:00 a. m. a 2:00 p. m., nunca en domingo ni festivo y como máximo uno al día (Ley 2300 de 2023). No te enviamos publicidad sin tu autorización.</p>'''),
-    ('pqr', 'Peticiones, quejas y reclamos', f'''<p>Escríbenos a <a href="mailto:{EMAIL}?subject=PQR">{EMAIL}</a> con el asunto «PQR», o por <a href="https://wa.me/{WA}" rel="noopener">WhatsApp</a>. Te confirmamos que la recibimos con un número de radicado, la fecha y la hora, para que puedas hacerle seguimiento, y te respondemos dentro de los 15 días hábiles siguientes.</p>
+    ('pqr', 'Peticiones, quejas y reclamos', f'''<p>Las peticiones, quejas y reclamos (PQR) se reciben <strong>solo por correo electrónico</strong>: escríbenos a <a href="mailto:{EMAIL}?subject=PQR">{EMAIL}</a> con el asunto «PQR». El WhatsApp del evento da información general, pero no radica PQR. Te confirmamos que la recibimos con un número de radicado, la fecha y la hora, para que puedas hacerle seguimiento, y te respondemos dentro de los 15 días hábiles siguientes.</p>
 <p>Si no quedas conforme, puedes acudir a la <a href="https://www.sic.gov.co" rel="noopener">Superintendencia de Industria y Comercio</a>, la autoridad de protección al consumidor en Colombia.</p>'''),
     ('datos', 'Tus datos personales', '''<p>Tratamos tus datos según la <a href="privacidad.html">Política de tratamiento de datos personales</a>. La EPS es opcional y solo se guarda con tu autorización expresa.</p>'''),
     ('ley', 'Ley aplicable y versión', f'''<p>Estas condiciones se rigen por las leyes de Colombia. Las publicamos para que puedas consultarlas, imprimirlas y descargarlas antes y después de pagar, y registramos la fecha y la versión que aceptaste. Versión vigente: {LEGAL_VERSION}.</p>'''),
@@ -492,6 +652,9 @@ for f, t, d, b in [('index.html', 'XUACHA RACE 2027 · Carrera MTB en Soacha', D
                    ('experiencia.html', 'Experiencia · XUACHA RACE 2027', 'Lo que incluye la inscripción a XUACHA RACE.', EXP),
                    ('info.html', 'Información · XUACHA RACE 2027', 'Pagos en cuotas, inscripción, preguntas frecuentes y contacto de XUACHA RACE.', INFO),
                    ('privacidad.html', 'Política de tratamiento de datos · XUACHA RACE', 'Cómo trata XUACHA RACE los datos personales de quienes se inscriben: finalidades, derechos y procedimiento.', PRIVACIDAD),
-                   ('terminos.html', 'Términos y condiciones · XUACHA RACE', 'Condiciones de inscripción y pago de XUACHA RACE 2027: precio, jersey, devoluciones, retracto, reversión y PQR.', TERMINOS)]:
+                   ('terminos.html', 'Términos y condiciones · XUACHA RACE', 'Condiciones de inscripción y pago de XUACHA RACE 2027: precio, jersey, devoluciones, retracto, reversión y PQR.', TERMINOS),
+                   ('reglamento.html', 'Reglamento 2027 · XUACHA RACE', 'Reglamento de XUACHA RACE 2027: recorridos, categorías, premiación, equipo obligatorio, kits, devoluciones y PQR.', REGLAMENTO)]:
     (OUT / f).write_text(page(f, t, d, b, None), encoding='utf-8')
+# Versión del reglamento para el PDF (python3 tools/pdf_reglamento.py). No se publica.
+(OUT / 'tools' / 'reglamento-imprimible.html').write_text(imprimible(REGLAMENTO_SECCIONES), encoding='utf-8')
 print('ok')

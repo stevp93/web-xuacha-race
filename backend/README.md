@@ -104,20 +104,26 @@ const GOOGLE_FORM_URL = 'inscripcion.html';
 
 ## 5. n8n y WhatsApp
 
-Importar `n8n/xuacha-cobro.json`. Llenar el nodo **Config** (URL de la API,
-`INTERNAL_API_KEY`, URL, instancia y apikey de Evolution API) y el nodo **Mantenimiento**
-(misma URL y llave). El flujo:
+Todo sale por la instancia de Evolution API **Asistente SPA** (WhatsApp 323 933 5820), la misma
+que antes atendía la SFMTB Trilogy Race. En n8n hay dos flujos:
 
-- cada 2 minutos lee `GET /internal/outbox/due`, envía por Evolution API y confirma con `ack`;
-- cada hora llama `POST /internal/cron` (vencimientos y conciliación con Wompi);
-- opcional: poner la URL del webhook **Aviso de la API** en `N8N_WEBHOOK_URL` para que las
-  confirmaciones salgan al instante.
+- **Asistente Xuacha Race 2027 (WhatsApp)** (antes «Asistente SFMTB v3»): el bot con Gemini que
+  responde las preguntas. Su prompt está en el nodo **Cargar config** (`system_prompt`) y una copia
+  en `../system_prompt_agente_whatsapp.md`; si cambias uno, cambia el otro. La versión de SFMTB
+  quedó en el historial del flujo. Los avisos de «Pasar a humano» van al número de `numero_humano`
+  (mismo nodo); el equipo responde citando el aviso, `#bot` reactiva el bot y `#pausa` lo pausa en un chat.
+- **Xuacha Race · Cobro: mensajes de WhatsApp y mantenimiento** (`n8n/xuacha-cobro.json`, sin la
+  llave): cada minuto lee `GET /internal/outbox/due`, envía por Evolution con la credencial Header
+  Auth existente, guarda `enviado:<id>` en Redis para que el bot no tome el mensaje como respuesta
+  de una persona (y no se pause), lo registra en el CRM y confirma con `ack`; cada hora llama
+  `POST /internal/cron`. No guarda las ejecuciones exitosas y avisa los errores con «SP · Errores».
 
-El cuerpo del nodo **Enviar WhatsApp** usa el formato de Evolution API v2
-(`{ number, text }`). En v1 cambiarlo a `{ number, textMessage: { text } }`.
+La `INTERNAL_API_KEY` va en los nodos **Config** y **Mantenimiento** y debe ser igual al secreto de
+Supabase. El flujo de cobro se publica solo cuando `/api/health` muestra `internal_configured: true`;
+si no, cada minuto fallaría con 401. Opcional: poner en `N8N_WEBHOOK_URL` la URL de un webhook que
+dispare el mismo flujo para que las confirmaciones salgan al instante (hoy tardan hasta 1 minuto).
 
-Actualizar también el prompt del agente de WhatsApp: el de 2026 prohíbe mencionar Wompi
-y enlaces de pago.
+El cuerpo de **Enviar WhatsApp** usa el formato de Evolution API v2 (`{ number, text }`).
 
 ## 6. Servidor de respaldo
 
