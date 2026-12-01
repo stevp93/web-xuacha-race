@@ -39,10 +39,12 @@
   }
 
   var bearerOverride = null; // el panel de administración usa su propia llave
+  var testKey = null;        // modo prueba: inscripciones marcadas y pagos simulados
   function once(base, method, path, body) {
     var headers = { 'Content-Type': 'application/json' };
     var t = bearerOverride || Token.get();
     if (t) headers.Authorization = 'Bearer ' + t;
+    if (testKey) headers['X-Test-Key'] = testKey;
     return fetch(base + path, { method: method, headers: headers, body: body === undefined ? undefined : JSON.stringify(body) })
       .then(function (res) {
         return res.text().then(function (text) {
@@ -85,5 +87,8 @@
     return d.getUTCDate() + ' de ' + MONTHS[d.getUTCMonth()];
   }
 
-  window.XR = { setBearer: function (k) { bearerOverride = k; }, api: api, Token: Token, ApiError: ApiError, cop: cop, dateBogota: dateBogota, cfg: cfg };
+  window.XR = {
+    setBearer: function (k) { bearerOverride = k; }, setTestKey: function (k) { testKey = k || null; },
+    api: api, Token: Token, ApiError: ApiError, cop: cop, dateBogota: dateBogota, cfg: cfg
+  };
 })();

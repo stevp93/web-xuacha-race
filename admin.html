@@ -39,11 +39,17 @@
     <main class="panel" id="panel" hidden>
         <nav class="tabs" role="tablist" aria-label="Secciones">
             <button role="tab" data-tab="resumen" aria-selected="true">Resumen</button>
+            <button role="tab" data-tab="inscripciones" aria-selected="false">Inscripciones</button>
             <button role="tab" data-tab="codigos" aria-selected="false">Códigos</button>
             <button role="tab" data-tab="pagos" aria-selected="false">Pagos</button>
             <button role="tab" data-tab="control" aria-selected="false">Control <span class="badge" id="control-badge" hidden></span></button>
+            <label class="testsw"><input type="checkbox" id="test-view"> Datos de prueba</label>
             <button class="exit" type="button" id="logout">Salir</button>
         </nav>
+        <div class="testbar" id="testbar" hidden>
+            <p id="testbar-text"><strong>Viendo datos de prueba.</strong> No cuentan en los totales reales. Para hacer una prueba abre <code>inscripcion.html#prueba=</code> seguido de la llave de prueba.</p>
+            <button class="btn btn-ghost sm" type="button" id="test-purge">Borrar datos de prueba</button>
+        </div>
         <div class="alert" id="alert" role="alert" hidden></div>
 
         <!-- Resumen -->
@@ -52,6 +58,28 @@
             <div class="two">
                 <div class="card"><h2>Inscripciones por estado</h2><table id="by-status"></table></div>
                 <div class="card"><h2>Cupos por distancia</h2><p class="hint">Reservadas y pagadas.</p><table id="by-distance"></table></div>
+            </div>
+        </section>
+
+        <!-- Inscripciones -->
+        <section id="tab-inscripciones" role="tabpanel" hidden>
+            <div class="card">
+                <div class="bar">
+                    <h2>Inscripciones</h2>
+                    <input id="reg-search" type="search" placeholder="Nombre, documento, referencia…" aria-label="Buscar inscripción" autocomplete="off">
+                    <select id="reg-status" aria-label="Filtrar por estado">
+                        <option value="">Todos los estados</option>
+                        <option value="draft">Borrador</option>
+                        <option value="reserved">Reservada</option>
+                        <option value="paid">Pagada</option>
+                        <option value="expired">Vencida</option>
+                        <option value="cancelled">Cancelada</option>
+                    </select>
+                    <button class="btn btn-ghost sm" type="button" id="regs-csv">Descargar CSV</button>
+                </div>
+                <p class="hint" id="regs-count"></p>
+                <p class="hint" id="regs-tallas"></p>
+                <div class="scroll"><table id="regs" class="clickable"></table></div>
             </div>
         </section>
 
@@ -87,6 +115,34 @@
                 </form>
             </div>
 
+            <form class="card" id="list-form" novalidate>
+                <h2>Códigos personales desde una lista</h2>
+                <p class="hint">Pega los números de documento, uno por línea o separados por comas, o carga un archivo CSV o TXT. Se crea un código de un solo uso por documento, que solo funciona con ese documento. Si vuelves a cargar la misma lista en el mismo lote, no se duplican.</p>
+                <div class="two">
+                    <div>
+                        <div class="field">
+                            <label for="l-docs">Documentos</label>
+                            <textarea id="l-docs" rows="7" spellcheck="false" placeholder="1012345678&#10;52111222"></textarea>
+                            <p class="hint" id="l-count">0 documentos</p>
+                        </div>
+                        <div class="field">
+                            <label for="l-file">Cargar archivo <em>(opcional)</em></label>
+                            <input id="l-file" type="file" accept=".csv,.txt,text/csv,text/plain">
+                        </div>
+                    </div>
+                    <div class="grid2">
+                        <div class="field"><label for="l-batch">Lote</label><input id="l-batch" type="text" maxlength="40" placeholder="CLUB-ROCA"></div>
+                        <div class="field"><label for="l-prefix">Prefijo</label><input id="l-prefix" type="text" maxlength="12" value="P"></div>
+                        <div class="field"><label for="l-type">Tipo</label><select id="l-type"><option value="percent">Porcentaje</option><option value="fixed">Monto fijo</option></select></div>
+                        <div class="field"><label for="l-value" id="l-value-label">Descuento (%)</label><input id="l-value" type="text" inputmode="numeric" value="10"></div>
+                        <div class="field"><label for="l-until">Vence <em>(opcional)</em></label><input id="l-until" type="date"></div>
+                        <div class="field"><label for="l-note">Nota <em>(opcional)</em></label><input id="l-note" type="text" maxlength="120" placeholder="Club, convenio…"></div>
+                    </div>
+                </div>
+                <button class="btn btn-primary" type="submit">Crear códigos</button>
+                <p class="hint" id="l-result"></p>
+            </form>
+
             <div class="card">
                 <div class="bar">
                     <h2>Códigos</h2>
@@ -107,7 +163,7 @@
                     <button class="btn btn-ghost sm" type="button" id="ledger-csv">Descargar CSV</button>
                 </div>
                 <p class="hint" id="ledger-total"></p>
-                <p class="hint">Cruza la columna Referencia con el reporte de transacciones de Wompi. El valor es bruto: la comisión y el neto consignado están en el reporte de Wompi.</p>
+                <p class="hint">Cruza la columna Referencia con el reporte de la pasarela, y los pagos por QR o transferencia con el extracto del banco por el número de comprobante. El valor es bruto: las comisiones están en el reporte de la pasarela o del banco.</p>
                 <div class="scroll"><table id="ledger"></table></div>
             </div>
         </section>
@@ -133,6 +189,18 @@
                 <button class="btn btn-ghost sm" type="button" id="qr-png">Descargar PNG</button>
                 <button class="btn btn-primary sm" type="button" id="qr-close">Cerrar</button>
             </div>
+        </div>
+    </dialog>
+
+    <!-- Detalle y trazabilidad de una inscripción -->
+    <dialog id="reg-dialog" class="wide" aria-labelledby="rd-title">
+        <div class="rd">
+            <div class="bar rd-head">
+                <h2 id="rd-title">Inscripción</h2>
+                <button class="btn btn-ghost sm" type="button" id="rd-close">Cerrar</button>
+            </div>
+            <div class="alert" id="rd-alert" role="alert" hidden></div>
+            <div id="rd-body"></div>
         </div>
     </dialog>
 

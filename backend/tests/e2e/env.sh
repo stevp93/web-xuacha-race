@@ -11,5 +11,6 @@ export WOMPI_EVENTS_SECRET=test_events_e2e
 export WOMPI_API_BASE=http://localhost:8799/v1
 export INTERNAL_API_KEY=internal-e2e-key-0123456789
 export ADMIN_API_KEY=admin-e2e-key-0123456789abcdef
+export TEST_MODE_KEY=test-mode-e2e-key-0123456789abcdef
 export API_URL=http://localhost:8787/api
 export PORT=8787

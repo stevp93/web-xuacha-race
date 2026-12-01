@@ -7,18 +7,20 @@ Desarrollo: [SP Automatizaciones](https://stevp93.github.io/SP-AUTOMATIZACIONES-
 
 ---
 
-## Estado (30 de noviembre de 2026)
+## Estado (1 de diciembre de 2026)
 
 | Parte | Estado |
 | --- | --- |
 | Sitio público (4 páginas y 2 legales) | Listo y publicado |
-| Formulario de inscripción, resultado y panel de administración | Listos; inscripciones **cerradas** |
-| Seguridad | Auditado el 20 y el 30 de noviembre de 2026, incluida prueba de inyección SQL con sqlmap: 47 pruebas de integración y 25 de extremo a extremo ([`CHANGELOG.md`](CHANGELOG.md)) |
+| Formulario de inscripción, resultado y panel de administración | Listos; inscripciones **cerradas**. El panel lista las inscripciones con su trazabilidad, registra pagos por QR o transferencia y crea códigos desde una lista de documentos |
+| Modo prueba | Inscripciones de prueba con pago simulado: `inscripcion.html#prueba=LLAVE` (`TEST_MODE_KEY`); se ven y se borran en el panel con «Datos de prueba» |
+| Seguridad | Auditado el 20 y el 30 de noviembre de 2026, incluida prueba de inyección SQL con sqlmap: 57 pruebas de integración y 30 de extremo a extremo ([`CHANGELOG.md`](CHANGELOG.md)) |
 | Avisos legales | Política de datos (`privacidad.html`), términos (`terminos.html`), aviso de cookies y avisos en el formulario. **Faltan los datos del responsable** (NIT o cédula, domicilio y dirección) en `ORG` de `tools/generar_paginas.py` |
 | API de cobro en Supabase | Desplegada y probada; sin llaves de pasarela |
-| **Plataforma de pagos** | **Pendiente de definir.** Hay un adaptador de Wompi implementado; ver [`backend/README.md`](backend/README.md) |
+| **Plataforma de pagos** | **Pendiente de definir.** Hay un adaptador de Wompi implementado, y los pagos por QR fijo o transferencia se pueden registrar en el panel con su comprobante; ver [`backend/README.md`](backend/README.md) |
 | Fecha de la edición 2027 | Domingo 18 de abril de 2027 · salida en la Unidad Deportiva Centro Cívico |
-| Valores de la edición 2027 | Por anunciar (el sitio no los muestra a propósito) |
+| Valores de la edición 2027 | Por anunciar: con inscripciones cerradas la API no publica el valor y el formulario no muestra montos |
+| Jersey | Incluido si la inscripción queda pagada antes del cierre de inscripciones con jersey (`events.jersey_deadline_at`, **fecha por definir**) |
 
 Mientras no se defina la pasarela, la API rechaza nuevas inscripciones (`registration_open = false`)
 y responde 503 a cualquier intento de pago. El sitio público no depende de esto.
@@ -141,8 +143,10 @@ Antes de abrir inscripciones falta:
 1. Definir la plataforma de pagos y configurar sus llaves en Supabase. El sitio público no nombra
    ninguna pasarela; el panel de administración y el backend sí mencionan Wompi porque es el
    adaptador implementado.
-2. Configurar `ADMIN_API_KEY` e `INTERNAL_API_KEY` en Supabase.
-3. Cargar fecha, valores y plan de cuotas de 2027 y abrir inscripciones.
+2. Configurar `INTERNAL_API_KEY` en Supabase (la `ADMIN_API_KEY` y la `TEST_MODE_KEY` ya están).
+3. Cargar valores, plan de cuotas y cierre del jersey de 2027 (`jersey_deadline_at`), confirmar la
+   tabla de tallas (`JERSEY_SIZES` en `app.ts`), **borrar los datos de prueba** desde el panel y
+   abrir inscripciones.
 4. Completar los datos del responsable en `ORG` (`tools/generar_paginas.py`) y regenerar las páginas.
    Si cambian la política o los términos, subir `LEGAL_VERSION` y, con el mismo valor,
    `POLICY_VERSION` y `TERMS_VERSION` en `backend/supabase/functions/_shared/app.ts`.

@@ -21,8 +21,8 @@ ORG = {
 }
 EMAIL = 'Xuacharace2026@gmail.com'
 WA_SHOW = '+57 323 933 5820'
-LEGAL_VERSION = '2026-11-20'           # debe coincidir con POLICY_VERSION y TERMS_VERSION del backend
-LEGAL_DATE = '20 de noviembre de 2026'
+LEGAL_VERSION = '2026-12-01'           # debe coincidir con POLICY_VERSION y TERMS_VERSION del backend
+LEGAL_DATE = '1 de diciembre de 2026'
 LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-2a2 2 0 0 1 4 0v2h-4V7Zm3 9.7V18h-2v-1.3a2 2 0 1 1 2 0Z"/></svg>'
 
 def page(file, title, desc, body, track):
@@ -309,19 +309,20 @@ EXP = phero('Experiencia', ['Más que una', '<span class="outline">carrera</span
     <div class="duo">
       <article class="card rv"><span class="eyebrow">Seguridad</span><h3>Nadie se queda atrás</h3><p>Personal médico, ambulancia y carro escoba acompañan la carrera de principio a fin.</p></article>
       <article class="card rv" style="--d:1"><span class="eyebrow">Premiación</span><h3>Podio por categoría</h3><p>Reconocimiento para los tres primeros lugares de cada categoría, con ceremonia al cierre de la jornada. Las condiciones de 2027 se publican en el reglamento.</p></article>
-      <article class="card rv"><span class="eyebrow">Jersey oficial</span><h3>Diseño exclusivo</h3><p>Compra adicional a la inscripción, con fecha límite de pedido antes de la carrera. Se anuncia con la apertura.</p></article>
+      <article class="card rv"><span class="eyebrow">Jersey oficial</span><h3>Diseño exclusivo</h3><p>Incluido si tu inscripción queda pagada antes del cierre de inscripciones con jersey: se fabrica por adelantado con tu talla. La fecha se anuncia con la apertura.</p></article>
       <article class="card rv" style="--d:1"><span class="eyebrow">Kit</span><h3>Entrega antes del evento</h3><p>El kit se recoge en los días previos a la carrera. El día del evento no se entregan kits.</p></article>
     </div>
   </div>
 </section>"""
 
 FAQ = [('¿Cuándo es la edición 2027 y cuánto cuesta?', 'La carrera es el domingo 18 de abril de 2027. Los valores se anuncian con la apertura de inscripciones: escríbenos por WhatsApp y te avisamos primero.'),
-       ('¿Puedo pagar en cuotas?', 'Sí. Puedes pagar todo de una vez o pagar una reserva hoy y el saldo antes de la fecha límite. No hay intereses ni estudio de crédito, y te recordamos el saldo por WhatsApp.'),
+       ('¿Puedo pagar en cuotas?', 'Sí. Puedes pagar todo de una vez o pagar una reserva hoy y el saldo antes de la fecha límite, sin intereses ni estudio de crédito, y te recordamos el saldo por WhatsApp. Para recibir el jersey, el saldo debe quedar pagado antes del cierre de inscripciones con jersey. Si no pagas el saldo, la inscripción vence y la reserva no se devuelve.'),
+       ('¿El jersey está incluido?', 'Sí, si tu inscripción queda pagada por completo antes del cierre de inscripciones con jersey, que se anuncia con la apertura. Los jerseys se fabrican por adelantado con la talla que eliges al inscribirte. Si te inscribes o terminas de pagar después de esa fecha, conservas tu cupo y todo lo demás, sin jersey.'),
        ('¿Qué medios de pago aceptan?', 'Los medios de pago se anuncian con la apertura de inscripciones. El pago se hace en la página segura de la pasarela: esta web nunca pide ni guarda datos de tu tarjeta.'),
        ('Empecé mi inscripción y no la terminé. ¿Qué hago?', 'Abre el enlace que te enviamos por WhatsApp, o entra a Inscripción, elige "Ya empecé mi inscripción" y escribe tu documento. Te enviamos un código para retomarla donde quedó.'),
        ('Tengo un código de descuento. ¿Dónde lo uso?', 'En el paso "Tu carrera". Si lo recibiste como enlace o QR, al abrirlo el código se aplica solo.'),
-       ('¿Hay devoluciones?', 'Tienes derecho de retracto: dentro de los 5 días hábiles siguientes a tu primer pago puedes desistir y te devolvemos todo lo pagado. Las demás devoluciones y la cesión de cupo se rigen por el reglamento 2027. Los detalles están en los <a href="terminos.html#retracto">Términos y condiciones</a>.'),
-       ('¿Qué hacen con mis datos?', 'Los usamos para tu inscripción, tus pagos y los mensajes de la carrera, nunca para venderlos ni para publicidad de terceros. La EPS es opcional y se borra 30 días después del evento. Todo está en la <a href="privacidad.html">Política de tratamiento de datos</a>.')]
+       ('¿Hay devoluciones?', 'No hacemos devoluciones por desistimiento, inasistencia o por no completar el pago a tiempo. La ley sí te da derecho de retracto: dentro de los 5 días hábiles siguientes a tu primer pago puedes desistir y te devolvemos todo lo pagado. Los detalles están en los <a href="terminos.html#devoluciones">Términos y condiciones</a>.'),
+       ('¿Qué hacen con mis datos?', 'Los usamos para tu inscripción, tus pagos y los mensajes de la carrera. No los vendemos, y tu teléfono y tu correo nunca se entregan a patrocinadores. La EPS es opcional y se borra 30 días después del evento. Todo está en la <a href="privacidad.html">Política de tratamiento de datos</a>.')]
 INFO = phero('Información', ['Lo que', '<span class="l">necesitas</span>', 'saber'], 'Pagos, cuotas, inscripción y contacto.', 'scene-1.webp') + f"""
 <section class="section">
   <div class="wrap">
@@ -403,7 +404,7 @@ PRIVACIDAD = legal('Información legal', 'Política de tratamiento<br><span clas
 <li>Divulgar el evento con fotos y videos de la jornada en los canales oficiales de XUACHA RACE.</li>
 <li>Si aceptas las cookies de analítica, medir de forma agregada cómo se usa el sitio para mejorarlo.</li>
 </ol>
-<p>No vendemos tus datos ni los entregamos a patrocinadores u otras marcas para que te envíen publicidad. Cualquier uso distinto de los anteriores necesita una autorización nueva y aparte.</p>'''),
+<p>No vendemos tus datos ni los entregamos a patrocinadores u otras marcas. En particular, <strong>tu teléfono, tu número de WhatsApp y tu correo nunca se entregan a patrocinadores</strong> ni a aliados comerciales del evento. Cualquier uso distinto de los anteriores necesita una autorización nueva y aparte.</p>'''),
     ('sensibles', 'Datos sensibles: tu EPS', '''<p>El nombre de tu EPS es un dato relativo a la salud y, por eso, un dato sensible. <strong>No estás obligado a darlo ni a autorizar su tratamiento</strong>, y ninguna parte de la inscripción depende de ello. El reglamento exige que cada corredor tenga EPS o seguro médico, y basta con que lo declares al pagar.</p>
 <p>Si decides darla, te pedimos una autorización expresa y aparte. La usamos solo para coordinar tu atención médica si la necesitas durante la carrera; la conocen únicamente la organización y el personal médico, y se borra automáticamente 30 días después del evento, junto con tu contacto de emergencia.</p>'''),
     ('menores', 'Menores de edad', '''<p>XUACHA RACE no está diseñado para menores de edad: la inscripción es solo para mayores de 18 años y no admite tarjeta de identidad. No recolectamos a sabiendas datos de menores; si detectamos la inscripción de un menor, la anulamos y suprimimos sus datos.</p>'''),
@@ -418,6 +419,7 @@ PRIVACIDAD = legal('Información legal', 'Política de tratamiento<br><span clas
 <li><strong>La empresa de cronometraje</strong> (nombre, número, categoría y tiempos), <strong>la aseguradora</strong> de la póliza de accidentes del evento (datos de identificación) y <strong>el personal médico y de rescate</strong> (contacto de emergencia y EPS, solo si los necesitas).</li>
 <li><strong>Las autoridades</strong> que los soliciten en ejercicio de sus funciones.</li>
 </ul>
+<p>Los <strong>patrocinadores</strong> y aliados comerciales del evento no reciben tus datos de contacto: tu teléfono, tu WhatsApp y tu correo nunca se les entregan.</p>
 <p>Varios de estos proveedores están fuera de Colombia, principalmente en Estados Unidos. Al autorizar el tratamiento aceptas que tus datos se transmitan a ellos solo para las finalidades de esta política.</p>'''),
     ('cookies', 'Cookies y almacenamiento en tu navegador', '''<ul>
 <li><strong>Necesarios, siempre activos:</strong> el formulario guarda en tu navegador la llave para retomar tu inscripción, el borrador del primer paso y tu elección sobre las cookies. Sirven para que el sitio funcione y no se usan para seguirte.</li>
@@ -449,7 +451,8 @@ PRIVACIDAD = legal('Información legal', 'Política de tratamiento<br><span clas
 TERMINOS = legal('Información legal', 'Términos y condiciones<br><span class="o">de inscripción y pago</span>',
     'Las reglas de la compra de tu inscripción a XUACHA RACE 2027 en www.xuacharace.com. Las aceptas antes de pagar y, con el primer pago aprobado, celebras con el organizador un contrato de prestación de servicios regido por la ley colombiana, en especial por el Estatuto del Consumidor (Ley 1480 de 2011).', [
     ('organizador', 'Quién organiza y vende', f'''{IDCARD}<p>El reglamento de la edición, que se publica antes de abrir inscripciones, completa estas condiciones en lo deportivo y logístico.</p>'''),
-    ('servicio', 'Qué compras', '''<p>El cupo para correr XUACHA RACE 2027 el domingo 18 de abril de 2027, con salida en la Unidad Deportiva Centro Cívico de Soacha, en la distancia y la categoría que elijas, con lo que incluya la inscripción según la página <a href="experiencia.html">Experiencia</a> y el reglamento de la edición. El valor y la lista definitiva de lo incluido se publican con la apertura de inscripciones y se muestran antes de pagar. El jersey oficial y otros productos se venden aparte.</p>'''),
+    ('servicio', 'Qué compras', '''<p>El cupo para correr XUACHA RACE 2027 el domingo 18 de abril de 2027, con salida en la Unidad Deportiva Centro Cívico de Soacha, en la distancia y la categoría que elijas, con lo que incluya la inscripción según la página <a href="experiencia.html">Experiencia</a> y el reglamento de la edición. El valor y la lista definitiva de lo incluido se publican con la apertura de inscripciones y se muestran antes de pagar.</p>
+<p><strong>Jersey oficial.</strong> Se fabrica por adelantado, así que se incluye solo en las inscripciones que quedan pagadas por completo a más tardar en la fecha de cierre de inscripciones con jersey. Esa fecha se publica con la apertura y aparece en el resumen antes de pagar y en los recordatorios. Si completas el pago después, conservas tu cupo y lo demás que incluye la inscripción, sin jersey. La talla que registras es la que se manda a fabricar y no se puede cambiar después del cierre.</p>'''),
     ('requisitos', 'Requisitos para inscribirte', '''<ul>
 <li>Ser mayor de 18 años.</li>
 <li>Tener EPS o seguro médico vigente.</li>
@@ -464,16 +467,18 @@ TERMINOS = legal('Información legal', 'Términos y condiciones<br><span class="
 <p>Tu inscripción queda guardada y puedes consultarla cuando quieras con el enlace que te enviamos o con tu documento.</p>'''),
     ('precio', 'Precio y formas de pago', '''<ul>
 <li>El precio está en pesos colombianos y el valor que ves antes de pagar es el total: no se suman recargos por el medio de pago.</li>
-<li><strong>Pago completo</strong> en una sola transacción, o <strong>reserva más saldo</strong>: pagas una parte hoy y el resto hasta la fecha límite que aparece en el resumen. No hay intereses ni estudio de crédito, y te recordamos el saldo por WhatsApp.</li>
-<li>Si el saldo no se paga a tiempo, te avisamos y, vencido el plazo de gracia que indica ese aviso, la inscripción vence y el cupo se libera. Lo que ocurre en ese caso con el valor de la reserva lo define el reglamento de la edición.</li>
+<li><strong>Pago completo</strong> en una sola transacción, o <strong>reserva más saldo</strong>: pagas la reserva hoy y el saldo hasta la fecha límite. Los dos valores y las fechas aparecen en el resumen antes de pagar. No hay intereses ni estudio de crédito, y te recordamos el saldo por WhatsApp.</li>
+<li>Para recibir el jersey, el saldo debe quedar pagado a más tardar en la fecha de cierre de inscripciones con jersey. Después de esa fecha puedes pagarlo hasta la fecha límite y conservas tu cupo, sin jersey.</li>
+<li>Si el saldo no se paga a tiempo, te avisamos y, vencido el plazo de gracia que indica ese aviso, la inscripción vence y el cupo se libera. <strong>La reserva no se devuelve</strong> en ese caso (ver <a href="#devoluciones">Devoluciones</a>).</li>
 <li>Los códigos de descuento tienen vigencia y cupos, pueden ser personales y se validan de nuevo al pagar.</li>
 <li>Los medios de pago se anuncian con la apertura de inscripciones.</li>
 </ul>'''),
     ('pago-seguro', 'Seguridad del pago', f'''{NOPAY}<p>Tu banco o la pasarela pueden pedirte validaciones adicionales. El organizador responde por la seguridad de los medios de pago que pone a tu disposición, propios o de terceros.</p>'''),
+    ('devoluciones', 'Devoluciones', '''<p>Por política de la organización <strong>no hacemos devoluciones</strong> por desistimiento, inasistencia, cambio de planes o por no completar el pago a tiempo. Esta política no limita los derechos que la ley te reconoce y que no se pueden renunciar: el <a href="#retracto">derecho de retracto</a>, la <a href="#reversion">reversión del pago</a> y los demás del Estatuto del Consumidor, incluidos los que correspondan si el evento no se realiza.</p>'''),
     ('retracto', 'Derecho de retracto', f'''<p>Como compras a distancia un servicio que empieza a prestarse más adelante, puedes retractarte <strong>dentro de los 5 días hábiles siguientes a tu primer pago</strong>, sin dar explicaciones (Ley 1480 de 2011, artículo 47). Escríbenos a <a href="mailto:{EMAIL}?subject=Retracto">{EMAIL}</a> o por WhatsApp con tu nombre, tu documento y la referencia de tu inscripción.</p>
 <p>Te devolvemos todo lo pagado, sin descuentos ni retenciones, a más tardar dentro de los 15 días calendario siguientes, por el mismo medio de pago o el que acordemos contigo.</p>'''),
     ('reversion', 'Reversión del pago', '''<p>Si pagaste con tarjeta de crédito, débito u otro instrumento de pago electrónico y fuiste víctima de fraude, no hiciste la operación, o el servicio no se presta o no corresponde a lo que compraste, puedes pedir que se reverse el pago (Ley 1480 de 2011, artículo 51, y Decreto 587 de 2016). Dentro de los 5 días hábiles siguientes a que te enteres, presenta tu queja ante nosotros por correo o WhatsApp y, en ese mismo plazo, avisa a la entidad que emitió tu instrumento de pago.</p>'''),
-    ('cambios', 'Cambios, cesiones y cancelación', '''<p>Los cambios de distancia, categoría o titular después del pago, las devoluciones distintas del retracto y de la reversión, y lo que ocurre si el evento se aplaza o se cancela se rigen por el reglamento de la edición 2027. Nada de lo que diga el reglamento limita los derechos que te reconoce la ley.</p>'''),
+    ('cambios', 'Cambios, cesiones y cancelación', '''<p>Los cambios de distancia, categoría o titular después del pago y lo que ocurre si el evento se aplaza o se cancela se rigen por el reglamento de la edición 2027. Nada de lo que diga el reglamento limita los derechos que te reconoce la ley.</p>'''),
     ('mensajes', 'Mensajes que te enviamos', '''<p>Por WhatsApp y correo solo te escribimos sobre tu inscripción. Las confirmaciones de pago y el código que pidas para retomarla llegan en el momento. Los recordatorios y demás avisos llegan de lunes a viernes de 8:00 a. m. a 6:00 p. m. y los sábados de 8:00 a. m. a 2:00 p. m., nunca en domingo ni festivo y como máximo uno al día (Ley 2300 de 2023). No te enviamos publicidad sin tu autorización.</p>'''),
     ('pqr', 'Peticiones, quejas y reclamos', f'''<p>Escríbenos a <a href="mailto:{EMAIL}?subject=PQR">{EMAIL}</a> con el asunto «PQR», o por <a href="https://wa.me/{WA}" rel="noopener">WhatsApp</a>. Te confirmamos que la recibimos con un número de radicado, la fecha y la hora, para que puedas hacerle seguimiento, y te respondemos dentro de los 15 días hábiles siguientes.</p>
 <p>Si no quedas conforme, puedes acudir a la <a href="https://www.sic.gov.co" rel="noopener">Superintendencia de Industria y Comercio</a>, la autoridad de protección al consumidor en Colombia.</p>'''),
@@ -487,6 +492,6 @@ for f, t, d, b in [('index.html', 'XUACHA RACE 2027 · Carrera MTB en Soacha', D
                    ('experiencia.html', 'Experiencia · XUACHA RACE 2027', 'Lo que incluye la inscripción a XUACHA RACE.', EXP),
                    ('info.html', 'Información · XUACHA RACE 2027', 'Pagos en cuotas, inscripción, preguntas frecuentes y contacto de XUACHA RACE.', INFO),
                    ('privacidad.html', 'Política de tratamiento de datos · XUACHA RACE', 'Cómo trata XUACHA RACE los datos personales de quienes se inscriben: finalidades, derechos y procedimiento.', PRIVACIDAD),
-                   ('terminos.html', 'Términos y condiciones · XUACHA RACE', 'Condiciones de inscripción y pago de XUACHA RACE 2027: precio, pago seguro, retracto, reversión y PQR.', TERMINOS)]:
+                   ('terminos.html', 'Términos y condiciones · XUACHA RACE', 'Condiciones de inscripción y pago de XUACHA RACE 2027: precio, jersey, devoluciones, retracto, reversión y PQR.', TERMINOS)]:
     (OUT / f).write_text(page(f, t, d, b, None), encoding='utf-8')
 print('ok')

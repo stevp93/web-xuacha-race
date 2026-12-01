@@ -22,6 +22,11 @@
     </header>
 
     <main class="shell">
+        <div class="testmode" id="testmode" role="status" hidden>
+            <p><strong>Modo prueba.</strong> Esta inscripción no es real: los pagos son simulados, no cuentan en los totales y se borran desde el panel.</p>
+            <button class="link" type="button" id="testmode-exit">Salir del modo prueba</button>
+        </div>
+
         <section class="flow" aria-live="polite">
             <ol class="steps" id="steps" aria-label="Pasos de la inscripción">
                 <li data-step="1"><b>01</b><span>Tus datos</span></li>
@@ -148,6 +153,12 @@
                     </select>
                 </div>
 
+                <div class="field" id="talla-field" hidden>
+                    <label for="talla">Talla del jersey</label>
+                    <select id="talla"></select>
+                    <p class="hint" id="talla-hint">El jersey se fabrica por adelantado con esta talla.</p>
+                </div>
+
                 <div class="field">
                     <label for="promo">Código de descuento <em>(opcional)</em></label>
                     <div class="inline">
@@ -169,6 +180,7 @@
                     <legend class="sr">Plan de pago</legend>
                     <div class="options options-stack" id="plans"></div>
                 </fieldset>
+                <p class="note" id="pay-jersey" hidden></p>
 
                 <label class="check">
                     <input id="terms" type="checkbox" required>
@@ -188,16 +200,23 @@
                 <p class="tag" id="estado-tag"></p>
                 <h1 id="estado-title"></h1>
                 <p class="lead" id="estado-lead"></p>
+                <p class="note" id="estado-jersey" hidden></p>
 
                 <div class="due" id="estado-due" hidden>
                     <div><span>Saldo</span><strong id="due-amount"></strong></div>
-                    <div><span>Fecha límite</span><strong id="due-date"></strong></div>
+                    <div id="due-jersey-wrap" hidden><span>Con jersey hasta</span><strong id="due-jersey"></strong></div>
+                    <div><span id="due-date-label">Fecha límite</span><strong id="due-date"></strong></div>
                 </div>
                 <button class="btn btn-primary" type="button" id="pay-balance" hidden>Pagar el saldo</button>
 
                 <form id="extra" hidden novalidate>
                     <h2>Datos para el día de la carrera</h2>
-                    <p class="hint">Son opcionales. Los usan el equipo médico y de ruta solo si tienes una emergencia, y se borran 30 días después de la carrera.</p>
+                    <div class="field" id="extra-talla-field" hidden>
+                        <label for="extra_talla">Talla del jersey</label>
+                        <select id="extra_talla"></select>
+                        <p class="hint" id="extra-talla-hint"></p>
+                    </div>
+                    <p class="hint">El contacto de emergencia y la EPS son opcionales. Los usan el equipo médico y de ruta solo si tienes una emergencia, y se borran 30 días después de la carrera.</p>
                     <div class="field">
                         <label for="emergency_name">Contacto de emergencia</label>
                         <input id="emergency_name" type="text" maxlength="80" autocomplete="off">
@@ -249,6 +268,22 @@
             </dl>
         </aside>
     </main>
+
+    <!-- Pasarela simulada (solo modo prueba) -->
+    <dialog class="simpay" id="simpay" aria-labelledby="simpay-title">
+        <p class="tag warn">Pasarela simulada</p>
+        <h2 id="simpay-title">Pago de prueba</h2>
+        <p class="hint" id="simpay-desc"></p>
+        <dl class="ticket">
+            <div><dt>Referencia</dt><dd id="simpay-ref"></dd></div>
+            <div class="total"><dt>Valor</dt><dd id="simpay-amount"></dd></div>
+        </dl>
+        <div class="simpay-actions">
+            <button class="btn btn-primary" type="button" id="simpay-ok">Aprobar pago</button>
+            <button class="btn btn-ghost" type="button" id="simpay-no">Rechazar pago</button>
+        </div>
+        <p class="hint">No se cobra nada. En una inscripción real aquí se abre la pasarela de pagos.</p>
+    </dialog>
 
     <footer class="foot">
         <p>¿Necesitas ayuda? <a id="foot-wa" href="#" rel="noopener">Escríbenos por WhatsApp</a></p>

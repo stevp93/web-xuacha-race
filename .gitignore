@@ -14,3 +14,6 @@ desktop.ini
 _to_delete/
 *.dump
 *.tgz
+
+# Python
+__pycache__/

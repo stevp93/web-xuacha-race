@@ -1,11 +1,15 @@
-// Panel de administración: resumen, códigos (lotes, personales, QR), libro de pagos y control.
+// Panel de administración: resumen, inscripciones con su trazabilidad, pagos registrados a mano,
+// códigos (lotes, personales, listas de documentos, QR), libro de pagos y control.
 // Todo se lee de la API con la llave de administración; la página no guarda datos.
 (function () {
   'use strict';
   var XR = window.XR;
   var $ = function (id) { return document.getElementById(id); };
   var KEY = 'xr_admin_key';
-  var data = { codes: [], payments: [], control: null, event: null };
+  var data = { codes: [], payments: [], regs: [], control: null, event: null };
+  var testView = false, currentTab = 'resumen';
+  // Con «Datos de prueba» activo, cada consulta pide solo las inscripciones de prueba.
+  function q(path) { return testView ? path + (path.indexOf('?') < 0 ? '?' : '&') + 'test=1' : path; }
 
   function el(tag, attrs, children) {
     var n = document.createElement(tag);
@@ -16,7 +20,8 @@
     return n;
   }
 
-  function showAlert(msg) { var a = $('alert'); a.textContent = msg; a.hidden = false; }
+  function showAlert(msg) { var a = $('alert'); a.textContent = msg; a.className = 'alert'; a.hidden = false; }
+  function showOk(msg) { var a = $('alert'); a.textContent = msg; a.className = 'alert ok'; a.hidden = false; }
   function hideAlert() { $('alert').hidden = true; }
   function busy(btn, on) { if (on) { btn.dataset.label = btn.textContent; btn.textContent = 'Un momento…'; btn.disabled = true; } else { btn.textContent = btn.dataset.label || btn.textContent; btn.disabled = false; } }
 
@@ -33,19 +38,29 @@
   }
 
   var STATUS = { draft: 'Borrador', reserved: 'Reservada', paid: 'Pagada', expired: 'Vencida', cancelled: 'Cancelada', transferred: 'Cedida' };
+  var STATUS_PILL = { paid: 'ok', reserved: 'warn' };
+  var PLAN = { full: 'Pago completo', split: 'Reserva + saldo' };
+  var SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
+  function statusPill(st) { return el('span', { class: 'pill ' + (STATUS_PILL[st] || ''), text: STATUS[st] || st }); }
+  function jerseyText(r) { return r.jersey_included === true ? 'Sí' : r.jersey_included === false ? 'No' : ''; }
 
   function discountText(c) { return c.type === 'percent' ? c.value + ' %' : XR.cop(c.value); }
 
   // ---------- tablas ----------
 
-  function table(id, columns, rows, emptyText) {
-    var t = $(id);
+  function table(id, columns, rows, emptyText, onRow) {
+    var t = typeof id === 'string' ? $(id) : id;
     t.textContent = '';
     if (!rows.length) { t.appendChild(el('tbody', {}, [el('tr', {}, [el('td', { class: 'empty', text: emptyText })])])); return; }
     t.appendChild(el('thead', {}, [el('tr', {}, columns.map(function (c) { return el('th', { class: c.cls || '', text: c.label }); }))]));
     var body = el('tbody');
     rows.forEach(function (r) {
       var tr = el('tr', r._off ? { class: 'off' } : {});
+      if (onRow) {
+        tr.tabIndex = 0;
+        tr.addEventListener('click', function (e) { if (!e.target.closest('button, a, summary')) onRow(r); });
+        tr.addEventListener('keydown', function (e) { if (e.key === 'Enter') onRow(r); });
+      }
       columns.forEach(function (c) {
         var v = c.get(r);
         var td = el('td', { class: c.cls || '' });
@@ -111,7 +126,10 @@
   // ---------- resumen ----------
 
   function loadSummary() {
-    return XR.api('GET', '/admin/summary').then(function (s) {
+    return XR.api('GET', q('/admin/summary')).then(function (s) {
+      if (testView && !s.test_mode_available) {
+        $('testbar-text').innerHTML = '<strong>Viendo datos de prueba.</strong> El modo prueba está apagado en el servidor: falta la llave TEST_MODE_KEY.';
+      }
       var count = function (st) { var r = s.registrations.filter(function (x) { return x.status === st; })[0]; return r ? r.n : 0; };
       var tiles = [
         ['Recaudado', XR.cop(s.collected_cents), 'accent'],
@@ -120,6 +138,7 @@
         ['Inscripciones pagadas', String(count('paid')), ''],
         ['Cupos reservados', String(count('reserved')), ''],
       ];
+      if (s.jersey_included || s.jersey_excluded) tiles.push(['Pagadas con jersey', String(s.jersey_included), ''], ['Pagadas sin jersey', String(s.jersey_excluded), '']);
       $('tiles').textContent = '';
       tiles.forEach(function (t) { $('tiles').appendChild(el('div', { class: 'tile ' + t[2] }, [el('span', { text: t[0] }), el('strong', { text: t[1] })])); });
       table('by-status', [{ label: 'Estado', get: function (r) { return STATUS[r.status] || r.status; } }, { label: 'Cantidad', cls: 'num', get: function (r) { return r.n; } }], s.registrations, 'Aún no hay inscripciones.');
@@ -149,7 +168,7 @@
       { label: 'Estado', get: function (c) { var s = codeState(c); return el('span', { class: 'pill ' + s[1], text: s[0] }); } },
       { label: 'Documento', get: function (c) { return c.allowed_doc_number || ''; } },
       { label: 'Vence', get: function (c) { return c.valid_until ? dateTime(c.valid_until).slice(0, 10) : ''; } },
-      { label: 'Nota', get: function (c) { return c.note || ''; } },
+      { label: 'Nota', cls: 'wrap', get: function (c) { return c.note || ''; } },
       { label: 'Lote', get: function (c) { return c.batch || ''; } },
       { label: 'QR', get: function (c) { var b = el('button', { class: 'link', type: 'button', text: 'Ver QR' }); b.addEventListener('click', function () { openQr(c); }); return b; } },
     ], rows, 'Aún no hay códigos.');
@@ -175,7 +194,7 @@
     var until = $(prefix + '-until').value;
     return { type: type, value: type === 'percent' ? raw : raw * 100, valid_until: until ? until + 'T23:59:59-05:00' : null, note: $(prefix + '-note').value.trim() || null };
   }
-  ['b', 'p'].forEach(function (p) {
+  ['b', 'p', 'l'].forEach(function (p) {
     $(p + '-type').addEventListener('change', function (e) { $(p + '-value-label').textContent = e.target.value === 'percent' ? 'Descuento (%)' : 'Descuento (pesos)'; $(p + '-value').value = ''; });
   });
 
@@ -220,6 +239,7 @@
       var q = el('div'); q.innerHTML = qrSvg(codeUrl(c.code)); card.appendChild(q);
       card.appendChild(el('div', { class: 'ps-code', text: c.code }));
       card.appendChild(el('div', { class: 'ps-desc', text: 'Descuento ' + discountText(c) + (c.valid_until ? ' · hasta ' + dateTime(c.valid_until).slice(0, 10) : '') }));
+      if (c.allowed_doc_number) card.appendChild(el('div', { class: 'ps-desc', text: 'Solo para el documento ' + c.allowed_doc_number }));
       sheet.appendChild(card);
     });
     window.print();
@@ -228,7 +248,7 @@
   // ---------- pagos ----------
 
   function loadLedger() {
-    return XR.api('GET', '/admin/ledger').then(function (res) {
+    return XR.api('GET', q('/admin/ledger')).then(function (res) {
       data.payments = res.payments;
       var total = res.payments.reduce(function (s, p) { return s + p.amount_cents; }, 0);
       $('ledger-total').textContent = res.payments.length + ' pagos aprobados · ' + XR.cop(total) + ' recaudados';
@@ -238,6 +258,7 @@
         { label: 'Valor', cls: 'num', get: function (p) { return XR.cop(p.amount_cents); } },
         { label: 'Cuota', cls: 'num', get: function (p) { return p.plan === 'split' ? p.installment + ' de 2' : 'Única'; } },
         { label: 'Medio', get: function (p) { return p.method_type || ''; } },
+        { label: 'Comprobante o ID', cls: 'mono', get: function (p) { return p.gateway_tx_id || ''; } },
         { label: 'Participante', get: function (p) { return p.full_name; } },
         { label: 'Documento', get: function (p) { return p.doc_type + ' ' + p.doc_number; } },
         { label: 'Distancia', get: function (p) { return p.distance || ''; } },
@@ -247,7 +268,7 @@
     });
   }
   $('ledger-csv').addEventListener('click', function () {
-    csv('pagos-xuacha.csv', ['Fecha', 'Referencia', 'ID Wompi', 'Valor', 'Cuota', 'Plan', 'Medio', 'Inscripcion', 'Estado', 'Nombre', 'Tipo doc', 'Documento', 'Correo', 'WhatsApp', 'Distancia', 'Categoria', 'Precio base', 'Descuento', 'Total inscripcion', 'Codigo'],
+    csv(testView ? 'pagos-prueba-xuacha.csv' : 'pagos-xuacha.csv', ['Fecha', 'Referencia', 'ID pasarela o comprobante', 'Valor', 'Cuota', 'Plan', 'Medio', 'Inscripcion', 'Estado', 'Nombre', 'Tipo doc', 'Documento', 'Correo', 'WhatsApp', 'Distancia', 'Categoria', 'Precio base', 'Descuento', 'Total inscripcion', 'Codigo'],
       data.payments.map(function (p) { return [dateTime(p.paid_at), p.reference, p.gateway_tx_id, p.amount_cents / 100, p.installment, p.plan, p.method_type, p.short_id, STATUS[p.registration_status] || p.registration_status, p.full_name, p.doc_type, p.doc_number, p.email, p.whatsapp_e164, p.distance, p.category, p.base_cents / 100, p.discount_cents / 100, p.total_cents / 100, p.promo_code]; }));
   });
 
@@ -256,7 +277,7 @@
   var ACTIONS = { duplicate_payment: 'Pago duplicado de una cuota', amount_mismatch: 'Monto distinto al esperado', voided_after_approved: 'Pago anulado después de aprobado', payment_on_closed_registration: 'Pago sobre inscripción cerrada', promo_over_limit: 'Código usado por encima de su cupo', unknown_reference: 'Evento con referencia desconocida' };
 
   function loadControl() {
-    return XR.api('GET', '/admin/control').then(function (res) {
+    return XR.api('GET', q('/admin/control')).then(function (res) {
       data.control = res;
       var n = res.mismatches.length + res.review.length, v = $('verdict'), badge = $('control-badge');
       v.className = 'verdict ' + (n ? 'bad' : 'ok');
@@ -282,11 +303,311 @@
     });
   }
 
+  // ---------- códigos personales desde una lista de documentos ----------
+
+  // Toma cada valor de la lista (líneas, comas, punto y coma o tabulaciones) y deja solo los que
+  // parecen un documento: sin puntos ni espacios, 5 a 15 letras o números y al menos un número.
+  function parseDocs(text) {
+    var seen = {}, out = [];
+    String(text || '').split(/[\r\n,;\t]+/).forEach(function (raw) {
+      var d = raw.replace(/^["']|["']$/g, '').trim().toUpperCase().replace(/[.\s-]/g, '');
+      if (/^[0-9A-Z]{5,15}$/.test(d) && /\d/.test(d) && !seen[d]) { seen[d] = 1; out.push(d); }
+    });
+    return out;
+  }
+  function paintDocCount() {
+    var n = parseDocs($('l-docs').value).length;
+    $('l-count').textContent = n === 1 ? '1 documento' : n + ' documentos';
+  }
+  $('l-docs').addEventListener('input', paintDocCount);
+  $('l-file').addEventListener('change', function (e) {
+    var f = e.target.files && e.target.files[0];
+    if (!f) return;
+    if (f.size > 1024 * 1024) { showAlert('El archivo es muy grande (máximo 1 MB).'); return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      var docs = parseDocs(String(reader.result || ''));
+      var current = parseDocs($('l-docs').value);
+      $('l-docs').value = current.concat(docs.filter(function (d) { return current.indexOf(d) < 0; })).join('\n');
+      paintDocCount();
+      e.target.value = '';
+    };
+    reader.readAsText(f);
+  });
+  $('list-form').addEventListener('submit', function (e) {
+    e.preventDefault(); hideAlert();
+    var btn = e.target.querySelector('button[type=submit]'), body, docs = parseDocs($('l-docs').value);
+    if (!docs.length) { showAlert('Agrega al menos un número de documento.'); return; }
+    if (docs.length > 1000) { showAlert('Máximo 1000 documentos por carga: divide la lista.'); return; }
+    var batch = $('l-batch').value.trim().toUpperCase();
+    if (!batch) { showAlert('Ponle nombre al lote (por ejemplo, el club o el convenio).'); $('l-batch').focus(); return; }
+    try { body = readDiscount('l'); } catch (err) { showAlert(err.message); return; }
+    body.docs = docs; body.batch = batch; body.prefix = $('l-prefix').value.trim() || 'P';
+    busy(btn, true);
+    XR.api('POST', '/admin/promo-codes/personal', body).then(function (res) {
+      $('l-result').textContent = res.count + ' códigos creados en el lote ' + res.batch +
+        (res.skipped.length ? ' · ' + res.skipped.length + ' documentos ya tenían código en este lote' : '') +
+        '. Descarga el CSV para enviar a cada persona su enlace, o imprime los QR.';
+      $('l-result').className = 'hint ok';
+      return loadCodes(res.batch);
+    }).catch(fail).then(function () { busy(btn, false); });
+  });
+
+  // ---------- inscripciones ----------
+
+  function norm(v) { return String(v == null ? '' : v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+  function sizeOrder(a, b) { return SIZES.indexOf(a) - SIZES.indexOf(b); }
+
+  function filteredRegs() {
+    var term = norm($('reg-search').value.trim()), st = $('reg-status').value;
+    return data.regs.filter(function (r) {
+      if (st && r.status !== st) return false;
+      if (!term) return true;
+      return [r.short_id, r.full_name, r.doc_number, r.email, r.whatsapp_e164, r.promo_code].some(function (v) { return norm(v).indexOf(term) >= 0; });
+    });
+  }
+
+  function paintRegs() {
+    var rows = filteredRegs();
+    var by = function (st) { return rows.filter(function (r) { return r.status === st; }).length; };
+    $('regs-count').textContent = rows.length + ' inscripciones · ' + by('paid') + ' pagadas · ' + by('reserved') + ' reservadas · ' + by('draft') + ' en borrador';
+    // Tallas para el pedido de jerseys: pagadas con jersey (firmes) y reservadas (pueden completar antes del cierre).
+    var firm = {}, maybe = {};
+    data.regs.forEach(function (r) {
+      if (!r.talla) return;
+      if (r.status === 'paid' && r.jersey_included !== false) firm[r.talla] = (firm[r.talla] || 0) + 1;
+      else if (r.status === 'reserved') maybe[r.talla] = (maybe[r.talla] || 0) + 1;
+    });
+    var fmt = function (o) { var k = Object.keys(o).sort(sizeOrder); return k.length ? k.map(function (t) { return t + ': ' + o[t]; }).join(' · ') : 'ninguna'; };
+    $('regs-tallas').textContent = 'Tallas de jersey · pagadas con jersey: ' + fmt(firm) + ' · reservadas: ' + fmt(maybe);
+    table('regs', [
+      { label: 'Creada', get: function (r) { return dateTime(r.created_at); } },
+      { label: 'Ref.', cls: 'mono', get: function (r) { return r.short_id; } },
+      { label: 'Participante', get: function (r) { return r.full_name; } },
+      { label: 'Documento', get: function (r) { return r.doc_type + ' ' + r.doc_number; } },
+      { label: 'WhatsApp', get: function (r) { return r.whatsapp_e164; } },
+      { label: 'Distancia', get: function (r) { return r.distance || ''; } },
+      { label: 'Categoría', get: function (r) { return r.category || ''; } },
+      { label: 'Talla', get: function (r) { return r.talla || ''; } },
+      { label: 'Plan', get: function (r) { return PLAN[r.plan] || ''; } },
+      { label: 'Pagado / total', cls: 'num', get: function (r) { return XR.cop(r.paid_cents) + ' / ' + XR.cop(r.total_cents); } },
+      { label: 'Estado', get: function (r) { return statusPill(r.status); } },
+      { label: 'Próximo pago', get: function (r) { return r.status === 'reserved' && r.next_due_at ? dateTime(r.next_due_at).slice(0, 10) : ''; } },
+      { label: 'Jersey', get: jerseyText },
+    ], rows, data.regs.length ? 'Ninguna inscripción coincide con la búsqueda.' : (testView ? 'No hay inscripciones de prueba.' : 'Aún no hay inscripciones.'), function (r) { openDetail(r.short_id); });
+    return rows;
+  }
+
+  function loadRegs() {
+    return XR.api('GET', q('/admin/registrations')).then(function (res) { data.regs = res.registrations; paintRegs(); });
+  }
+  $('reg-search').addEventListener('input', paintRegs);
+  $('reg-status').addEventListener('change', paintRegs);
+  $('regs-csv').addEventListener('click', function () {
+    var rows = paintRegs();
+    csv(testView ? 'inscripciones-prueba-xuacha.csv' : 'inscripciones-xuacha.csv',
+      ['Referencia', 'Creada', 'Estado', 'Nombre', 'Tipo doc', 'Documento', 'Correo', 'WhatsApp', 'Distancia', 'Categoria', 'Talla', 'Jersey', 'Plan',
+        'Precio base', 'Descuento', 'Total', 'Pagado', 'Saldo', 'Proximo vencimiento', 'Codigo', 'Reservada', 'Pagada',
+        'Autorizacion datos', 'Version politica', 'Terminos aceptados', 'Autorizacion EPS'],
+      rows.map(function (r) {
+        return [r.short_id, dateTime(r.created_at), STATUS[r.status] || r.status, r.full_name, r.doc_type, r.doc_number, r.email, r.whatsapp_e164,
+          r.distance, r.category, r.talla, jerseyText(r), PLAN[r.plan] || '', r.base_cents / 100, r.discount_cents / 100, r.total_cents / 100,
+          r.paid_cents / 100, (r.total_cents - r.paid_cents) / 100, r.next_due_at ? dateTime(r.next_due_at).slice(0, 10) : '', r.promo_code,
+          dateTime(r.reserved_at), dateTime(r.paid_at), dateTime(r.consent_at), r.consent_version, dateTime(r.terms_accepted_at), dateTime(r.sensitive_consent_at)];
+      }));
+  });
+
+  // ---------- detalle y trazabilidad ----------
+
+  var INST = { pending: 'Pendiente', paid: 'Pagada', void: 'Anulada' };
+  var PAY = { CREATED: 'Abierto, sin pagar', PENDING: 'En proceso', APPROVED: 'Aprobado', DECLINED: 'Rechazado', VOIDED: 'Anulado', ERROR: 'Error' };
+  var CHANNEL = { wompi: 'Pasarela', manual: 'Registrado a mano' };
+  var MSG = { pending: 'Programado', sent: 'Enviado', failed: 'Falló', cancelled: 'Cancelado' };
+  var TEMPLATE = {
+    otp: 'Código para retomar', draft_reminder: 'Recordatorio de inscripción sin terminar', reserved: 'Reserva confirmada', paid_full: 'Inscripción pagada',
+    payment_failed: 'Pago no aprobado', balance_reminder: 'Recordatorio del saldo', balance_jersey_closed: 'Cierre del jersey', balance_overdue: 'Saldo vencido',
+    reservation_expired: 'Reserva vencida',
+  };
+  var SOURCE = { webhook: 'aviso de la pasarela', reconcile: 'consulta a la pasarela', manual: 'registro manual', simulated: 'pago simulado' };
+  var EVENT = {
+    registration_created: 'Inscripción creada', draft_replaced: 'Borrador reemplazado por una inscripción nueva', terms_accepted: 'Aceptó los términos y condiciones',
+    sensitive_consent: 'Autorizó el tratamiento de la EPS (dato sensible)', registration_reserved: 'Reserva pagada', registration_paid: 'Inscripción pagada',
+    manual_payment: 'Pago registrado a mano', reservation_expired: 'Reserva vencida: cupo liberado', duplicate_payment: 'Pago duplicado de una cuota',
+    amount_mismatch: 'Monto distinto al esperado', voided_after_approved: 'Pago anulado después de aprobado', payment_on_closed_registration: 'Pago sobre inscripción cerrada',
+    promo_over_limit: 'Código usado por encima de su cupo',
+  };
+  var MONEY = ['registration_reserved', 'registration_paid', 'manual_payment'];
+  var WARN = ['duplicate_payment', 'amount_mismatch', 'voided_after_approved', 'payment_on_closed_registration', 'promo_over_limit', 'reservation_expired'];
+
+  function eventDetail(h) {
+    var d = h.detail || {}, parts = [];
+    if (h.action === 'manual_payment') {
+      parts.push(d.method, 'comprobante ' + d.receipt, XR.cop(d.amount_cents || 0), d.reference);
+      if (d.note) parts.push(d.note);
+    } else if (d.reference) {
+      parts.push('referencia ' + d.reference);
+      if (d.source) parts.push(SOURCE[d.source] || d.source);
+      if (d.amountInCents != null) parts.push(XR.cop(d.amountInCents));
+    }
+    if (d.version) parts.push('versión ' + d.version);
+    if (d.test) parts.push('prueba');
+    if (d.ip) parts.push('IP ' + d.ip);
+    return parts.filter(Boolean).join(' · ');
+  }
+
+  function facts(pairs) {
+    return el('dl', { class: 'facts' }, pairs.filter(function (p) { return p[1] != null && p[1] !== ''; })
+      .map(function (p) { return el('div', {}, [el('dt', { text: p[0] }), el('dd', { text: String(p[1]) })]); }));
+  }
+  function block(title, content) { return [el('h3', { text: title }), content]; }
+  function scrollTable(columns, rows, emptyText) { var t = el('table'); table(t, columns, rows, emptyText); return el('div', { class: 'scroll' }, [t]); }
+  function rdAlert(msg, ok) { var a = $('rd-alert'); a.textContent = msg; a.className = ok ? 'alert ok' : 'alert'; a.hidden = false; }
+
+  function openDetail(ref) {
+    $('rd-alert').hidden = true;
+    $('rd-title').textContent = 'Inscripción ' + ref;
+    $('rd-body').textContent = '';
+    $('rd-body').appendChild(el('p', { class: 'hint', text: 'Cargando…' }));
+    if (!$('reg-dialog').open) $('reg-dialog').showModal();
+    return XR.api('GET', '/admin/registrations/' + encodeURIComponent(ref)).then(paintDetail).catch(function (err) {
+      if (err.status === 401) { $('reg-dialog').close(); fail(err); return; }
+      $('rd-body').textContent = ''; rdAlert(err.message);
+    });
+  }
+  $('rd-close').addEventListener('click', function () { $('reg-dialog').close(); });
+
+  function paintDetail(d) {
+    var r = d.registration, p = d.participant, fd = r.form_data || {}, body = $('rd-body');
+    var paid = d.installments.filter(function (i) { return i.status === 'paid'; }).reduce(function (s, i) { return s + i.amount_cents; }, 0);
+    body.textContent = '';
+    var pills = el('p', { class: 'bar' }, [statusPill(r.status)]);
+    if (r.is_test) pills.appendChild(el('span', { class: 'pill test', text: 'Prueba' }));
+    body.appendChild(pills);
+    var add = function (nodes) { nodes.forEach(function (n) { body.appendChild(n); }); };
+
+    add(block('Participante y carrera', facts([
+      ['Nombre', p.full_name], ['Documento', p.doc_type + ' ' + p.doc_number], ['Correo', p.email], ['WhatsApp', p.whatsapp_e164],
+      ['Distancia', r.distance], ['Categoría', r.category], ['Talla del jersey', fd.talla],
+      ['Jersey', r.jersey_included === true ? 'Incluido' : r.jersey_included === false ? 'No incluido (pagó después del cierre)' : r.status === 'paid' ? 'Incluido' : 'Se define al completar el pago'],
+      ['Plan', PLAN[r.plan] || 'Sin elegir'], ['Código', d.promo ? d.promo.code + (d.promo.batch ? ' (' + d.promo.batch + ')' : '') : ''],
+      ['Precio base', XR.cop(r.base_cents)], ['Descuento', r.discount_cents ? XR.cop(r.discount_cents) : ''], ['Total', XR.cop(r.total_cents)],
+      ['Pagado', XR.cop(paid)], ['Saldo', r.total_cents - paid > 0 && r.status !== 'expired' && r.status !== 'cancelled' ? XR.cop(r.total_cents - paid) : ''],
+      ['Creada', dateTime(r.created_at)], ['Reservada', dateTime(r.reserved_at)], ['Pagada', dateTime(r.paid_at)],
+    ])));
+    add(block('Autorizaciones y aceptaciones', facts([
+      ['Tratamiento de datos', p.consent_at ? dateTime(p.consent_at) + ' · versión ' + (p.consent_version || '') : 'Sin registro'],
+      ['Términos y condiciones', r.terms_accepted_at ? dateTime(r.terms_accepted_at) + ' · versión ' + (r.terms_version || '') : 'Aún no los acepta (se aceptan al pagar)'],
+      ['Dato sensible (EPS)', r.sensitive_consent_at ? 'Autorizado ' + dateTime(r.sensitive_consent_at) : 'No autorizado'],
+    ])));
+    if (fd.emergency_name || fd.emergency_phone || fd.eps) {
+      add(block('Datos para la carrera', facts([['Contacto de emergencia', fd.emergency_name], ['Teléfono del contacto', fd.emergency_phone], ['EPS', fd.eps]])));
+    }
+    add(block('Cuotas', scrollTable([
+      { label: 'Cuota', get: function (i) { return r.plan === 'split' ? (i.seq === 1 ? 'Reserva' : 'Saldo') : 'Única'; } },
+      { label: 'Valor', cls: 'num', get: function (i) { return XR.cop(i.amount_cents); } },
+      { label: 'Vence', get: function (i) { return i.due_at ? dateTime(i.due_at) : 'Al pagar'; } },
+      { label: 'Estado', get: function (i) { return INST[i.status] || i.status; } },
+      { label: 'Pagada', get: function (i) { return dateTime(i.paid_at); } },
+    ], d.installments, 'Aún no eligió plan de pago.')));
+    add(block('Pagos e intentos', scrollTable([
+      { label: 'Fecha', get: function (x) { return dateTime(x.status === 'APPROVED' ? x.updated_at : x.created_at); } },
+      { label: 'Referencia', cls: 'mono', get: function (x) { return x.reference; } },
+      { label: 'Valor', cls: 'num', get: function (x) { return XR.cop(x.amount_cents); } },
+      { label: 'Estado', get: function (x) { return el('span', { class: 'pill ' + (x.status === 'APPROVED' ? 'ok' : x.status === 'DECLINED' || x.status === 'ERROR' || x.status === 'VOIDED' ? 'warn' : ''), text: PAY[x.status] || x.status }); } },
+      { label: 'Medio', get: function (x) { return x.method_type || ''; } },
+      { label: 'Comprobante o ID', cls: 'mono', get: function (x) { return x.gateway_tx_id || ''; } },
+      { label: 'Canal', get: function (x) { return x.method_type === 'SIMULADO' ? 'Simulado' : CHANNEL[x.gateway] || x.gateway || ''; } },
+    ], d.payments, 'Sin intentos de pago.')));
+    payForm(r, d.installments);
+    add(block('Mensajes de WhatsApp', scrollTable([
+      { label: 'Programado', get: function (m) { return dateTime(m.scheduled_at); } },
+      { label: 'Mensaje', get: function (m) { return TEMPLATE[m.template] || m.template; } },
+      { label: 'Estado', get: function (m) { return MSG[m.status] || m.status; } },
+      { label: 'Enviado', get: function (m) { return dateTime(m.sent_at); } },
+      { label: 'Texto', cls: 'wrap', get: function (m) {
+        var det = el('details', { class: 'msg' }, [el('summary', { text: 'Ver texto' }), el('pre', { text: m.body })]);
+        if (m.last_error) det.appendChild(el('small', { class: 'hint', text: 'Error: ' + m.last_error }));
+        return det;
+      } },
+    ], d.messages, 'Sin mensajes.')));
+    var tl = el('ol', { class: 'timeline' });
+    d.history.forEach(function (h) {
+      tl.appendChild(el('li', { class: MONEY.indexOf(h.action) >= 0 ? 'money' : WARN.indexOf(h.action) >= 0 ? 'warn' : '' }, [
+        el('time', { text: dateTime(h.at) }), el('span', { text: EVENT[h.action] || h.action }), el('small', { text: eventDetail(h) }),
+      ]));
+    });
+    if (!d.history.length) tl.appendChild(el('li', {}, [el('span', { text: 'Sin eventos.' })]));
+    add(block('Historial', tl));
+  }
+
+  // Pago recibido por QR, transferencia o efectivo: se registra con el número del comprobante.
+  function payForm(r, installments) {
+    var next = installments.filter(function (i) { return i.status === 'pending'; })[0], body = $('rd-body');
+    if (!['draft', 'reserved'].includes(r.status)) return;
+    body.appendChild(el('h3', { text: 'Registrar pago recibido por fuera de la pasarela' }));
+    if (!r.plan || !next) {
+      body.appendChild(el('p', { class: 'hint', text: 'La persona aún no ha elegido el plan de pago: debe hacerlo en el formulario antes de registrar un pago.' }));
+      return;
+    }
+    var label = r.plan === 'split' ? (next.seq === 1 ? 'la reserva' : 'el saldo') : 'el pago completo';
+    var method = el('select', { id: 'mp-method' }, ['QR', 'TRANSFERENCIA', 'EFECTIVO', 'OTRO'].map(function (m) { return el('option', { value: m, text: m.charAt(0) + m.slice(1).toLowerCase() }); }));
+    var receipt = el('input', { id: 'mp-receipt', type: 'text', maxlength: '60', autocomplete: 'off', placeholder: 'Número del comprobante' });
+    var noteIn = el('input', { id: 'mp-note', type: 'text', maxlength: '200', autocomplete: 'off', placeholder: 'Banco, hora, quién lo verificó…' });
+    var btn = el('button', { class: 'btn btn-primary sm', type: 'submit', text: 'Registrar ' + label + ' de ' + XR.cop(next.amount_cents) });
+    var form = el('form', { class: 'payform', novalidate: '' }, [
+      el('p', { class: 'hint', text: 'Úsalo solo después de verificar el dinero en la cuenta. Confirma ' + label + ' (' + XR.cop(next.amount_cents) + '), envía la confirmación por WhatsApp y queda en el historial.' }),
+      el('div', { class: 'grid2' }, [
+        el('div', { class: 'field' }, [el('label', { for: 'mp-method', text: 'Medio' }), method]),
+        el('div', { class: 'field' }, [el('label', { for: 'mp-receipt', text: 'Comprobante' }), receipt]),
+      ]),
+      el('div', { class: 'field' }, [el('label', { for: 'mp-note', text: 'Nota (opcional)' }), noteIn]),
+      btn,
+    ]);
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var rec = receipt.value.trim();
+      if (rec.length < 3) { rdAlert('Escribe el número del comprobante.'); receipt.focus(); return; }
+      if (!window.confirm('¿Registrar ' + label + ' de ' + XR.cop(next.amount_cents) + ' por ' + method.value.toLowerCase() + ', comprobante ' + rec + ', para la inscripción ' + r.short_id + '?')) return;
+      busy(btn, true);
+      XR.api('POST', '/admin/registrations/' + encodeURIComponent(r.short_id) + '/payments', {
+        method: method.value, receipt: rec, amount_cents: next.amount_cents, note: noteIn.value.trim() || null,
+      }).then(function (res) {
+        return openDetail(r.short_id).then(function () {
+          rdAlert('Pago registrado (' + res.reference + '): ' + (res.result === 'paid' ? 'inscripción pagada.' : res.result === 'reserved' ? 'cupo reservado.' : res.result), true);
+          if (currentTab === 'inscripciones') loadRegs().catch(function () { });
+          loadControl().catch(function () { });
+        });
+      }).catch(function (err) { busy(btn, false); if (err.status === 401) { $('reg-dialog').close(); fail(err); return; } rdAlert(err.message); });
+    });
+    body.appendChild(form);
+  }
+
+  // ---------- datos de prueba ----------
+
+  $('test-view').addEventListener('change', function (e) {
+    testView = e.target.checked;
+    $('testbar').hidden = !testView;
+    loadControl().catch(function () { });
+    openTab(currentTab);
+  });
+  $('test-purge').addEventListener('click', function () {
+    if (!window.confirm('¿Borrar todas las inscripciones de prueba, con sus pagos simulados, mensajes e historial? Las inscripciones reales no se tocan.')) return;
+    var btn = $('test-purge');
+    busy(btn, true);
+    XR.api('DELETE', '/admin/test-data').then(function (res) {
+      return openTab(currentTab).then(function () {
+        showOk(res.registrations ? 'Se borraron ' + res.registrations + ' inscripciones de prueba.' : 'No había datos de prueba.');
+        loadControl().catch(function () { });
+      });
+    }).catch(fail).then(function () { busy(btn, false); });
+  });
+
   // ---------- pestañas y sesión ----------
 
-  var LOADERS = { resumen: loadSummary, codigos: loadCodes, pagos: loadLedger, control: loadControl };
-  function openTab(name) {
-    hideAlert();
+  var LOADERS = { resumen: loadSummary, inscripciones: loadRegs, codigos: loadCodes, pagos: loadLedger, control: loadControl };
+  function openTab(name, keepAlert) {
+    currentTab = name;
+    if (!keepAlert) hideAlert();
     Array.prototype.forEach.call(document.querySelectorAll('.tabs [role=tab]'), function (b) { b.setAttribute('aria-selected', b.getAttribute('data-tab') === name ? 'true' : 'false'); });
     Object.keys(LOADERS).forEach(function (t) { $('tab-' + t).hidden = t !== name; });
     return LOADERS[name]().catch(fail);
@@ -296,6 +617,7 @@
   function logout() {
     try { sessionStorage.removeItem(KEY); } catch (e) { /* nada */ }
     XR.setBearer(null); $('panel').hidden = true; $('login').hidden = false; $('key').value = '';
+    if ($('reg-dialog').open) $('reg-dialog').close();
   }
   $('logout').addEventListener('click', logout);
 

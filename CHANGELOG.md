@@ -1,5 +1,53 @@
 # Cambios
 
+## 2027.5 · 1 de diciembre de 2026 · modo prueba, trazabilidad, pagos por QR o transferencia y regla del jersey
+
+Pruebas: 57 de integración (10 nuevas) y 30 de extremo a extremo (5 nuevas). Migración
+`20261201000000_test_mode_jersey` y función de Supabase redesplegada (huella `72a9f64d7206a89f`).
+
+### Decisiones del organizador aplicadas
+- **Sin devoluciones** por desistimiento, inasistencia o por no completar el pago, salvo lo que la
+  ley no permite renunciar: retracto (5 días hábiles desde el primer pago), reversión del pago y
+  demás derechos del Estatuto del Consumidor. Nueva sección «Devoluciones» en los términos.
+- **Teléfonos y correos nunca se entregan a patrocinadores**: dicho expresamente en la política de
+  datos y en las preguntas frecuentes.
+- **Reserva y jersey**: la reserva no se devuelve si el saldo no se paga. El jersey se incluye
+  solo si la inscripción queda pagada por completo a más tardar en el cierre de inscripciones con
+  jersey (`events.jersey_deadline_at`); después se puede pagar el saldo hasta la fecha límite y se
+  conserva el cupo, sin jersey. La API decide al completar el pago (`registrations.jersey_included`)
+  y lo dice en la confirmación. Los recordatorios del saldo van en dos etapas: hasta el cierre del
+  jersey y, después, hasta la fecha límite (siempre dentro de la franja de la Ley 2300).
+- **Talla del jersey** en el paso 2 (obligatoria mientras el jersey esté abierto), validada contra
+  la lista (`JERSEY_SIZES`) y bloqueada después del cierre (`409 JERSEY_CLOSED`).
+- **Precio oculto**: con inscripciones cerradas, `GET /event` no publica el valor y el formulario no
+  muestra montos.
+- Términos y política pasan a la versión `2026-12-01`.
+
+### Panel de administración
+- **Inscripciones**: listado con búsqueda, filtro por estado, conteo de tallas para el pedido de
+  jerseys y CSV (con talla, jersey, saldo y autorizaciones).
+- **Trazabilidad** de cada inscripción: datos, autorizaciones con fecha y versión, cuotas, pagos e
+  intentos, mensajes de WhatsApp (sin las llaves de los enlaces) e historial.
+- **Registrar pago recibido por QR, transferencia o efectivo** con el número del comprobante: exige
+  el valor exacto de la cuota pendiente, no acepta un comprobante ya usado (`409 RECEIPT_USED`) y
+  sigue el mismo camino que un pago de la pasarela (cuotas, códigos, mensajes y bitácora).
+- **Códigos personales desde una lista de documentos** (pegada o en CSV/TXT): un código de un solo
+  uso por documento; recargar la misma lista en el mismo lote no duplica.
+- **Datos de prueba**: interruptor para ver solo las pruebas y botón para borrarlas todas.
+
+### Modo prueba
+- Con la llave `TEST_MODE_KEY` (encabezado `X-Test-Key`, o `inscripcion.html#prueba=LLAVE`) se puede
+  inscribir aunque las inscripciones estén cerradas. Esas inscripciones quedan marcadas
+  (`registrations.is_test`), pagan con una pasarela simulada (aprobar o rechazar), no cuentan en
+  los totales reales y se borran con `DELETE /admin/test-data`. Una prueba nunca toca un documento
+  que tenga una inscripción real (`409 TEST_DOC_IN_USE`).
+
+### Pendiente del organizador
+- NIT o cédula, domicilio y dirección del responsable (`ORG` en `tools/generar_paginas.py`).
+- Fecha de cierre de inscripciones con jersey, tabla de tallas del proveedor, valor de la
+  inscripción y fechas del plan en cuotas.
+- Medio de pago: pasarela, o QR fijo de Bre-B conciliado con el registro manual del panel.
+
 ## 2027.4 · 30 de noviembre de 2026 · avisos legales, consentimientos y verificación de inyección SQL
 
 Pruebas: 47 de integración (10 nuevas) y 25 de extremo a extremo (4 nuevas). Función de Supabase

@@ -8,7 +8,7 @@
   var DRAFT_KEY = 'xr_paso1';
   var NAME_RE = /^[\p{L}\p{M}' ’-]+$/u; // misma regla del servidor
 
-  var state = { event: null, reg: null, plan: null };
+  var state = { event: null, reg: null, plan: null, test: false };
 
   // ---------- utilidades de interfaz ----------
 
@@ -66,6 +66,8 @@
     $('p-category').textContent = r && r.category ? r.category : 'Categoría por elegir';
 
     var base = r ? r.base_cents : ev ? ev.base_cents : null;
+    // Con inscripciones cerradas la API no publica el valor: no se muestra ningún monto.
+    $('ticket').hidden = base == null;
     $('t-base').textContent = base == null ? '—' : XR.cop(base);
     var disc = r ? r.discount_cents : 0;
     $('t-discount-row').hidden = !disc;
@@ -97,11 +99,84 @@
     return { reserve: reserve, balance: total - reserve };
   }
 
+  // ---------- jersey ----------
+  // Se incluye si la inscripción queda pagada antes del cierre del jersey (lo decide el servidor al pagar).
+
+  function jerseyBy() { var ev = state.event; return ev && ev.jersey_deadline_at ? ev.jersey_deadline_at : null; }
+  function jerseyOpen() { var j = jerseyBy(); return !j || Date.now() <= new Date(j).getTime(); }
+  function jerseySizes() { return (state.event && state.event.jersey_sizes) || []; }
+
+  function fillTallas(sel, current) {
+    sel.textContent = '';
+    sel.appendChild(el('option', { value: '', text: 'Elige tu talla' }));
+    jerseySizes().forEach(function (t) {
+      var o = el('option', { value: t, text: t });
+      if (t === current) o.selected = true;
+      sel.appendChild(o);
+    });
+  }
+
+  function note(id, text, warn) {
+    var n = $(id);
+    n.hidden = !text;
+    n.textContent = text || '';
+    n.className = 'note' + (warn ? ' warn' : '');
+  }
+
+  // ---------- modo prueba ----------
+
+  var TEST_KEY = 'xr_prueba';
+  function captureTestKey() {
+    var hash = window.location.hash || '', m = /[#&]prueba=([\w-]{24,128})/.exec(hash), key = null;
+    if (m) {
+      key = m[1];
+      try { sessionStorage.setItem(TEST_KEY, key); } catch (e) { /* queda solo en memoria */ }
+      var rest = hash.replace(/[#&]prueba=[\w-]+/, '').replace(/^&/, '#');
+      try { history.replaceState(null, '', window.location.pathname + window.location.search + (rest.length > 1 ? rest : '')); } catch (e) { /* nada */ }
+    }
+    try { key = sessionStorage.getItem(TEST_KEY) || key; } catch (e) { /* nada */ }
+    state.test = !!key;
+    if (key) XR.setTestKey(key);
+  }
+  function paintTestMode() { $('testmode').hidden = !(state.test || (state.reg && state.reg.is_test)); }
+
+  $('testmode-exit').addEventListener('click', function () {
+    try { sessionStorage.removeItem(TEST_KEY); } catch (e) { /* nada */ }
+    if (state.reg && state.reg.is_test) XR.Token.clear();
+    window.location.replace(window.location.pathname);
+  });
+
+  // Pasarela simulada: aprueba o rechaza el pago por el mismo camino que la pasarela real.
+  var simRef = null;
+  function openSimPay(c) {
+    simRef = c.reference;
+    $('simpay-ref').textContent = c.reference;
+    $('simpay-amount').textContent = XR.cop(c.amount_in_cents);
+    $('simpay-desc').textContent = c.installment === 2 ? 'Saldo de la inscripción.' : state.reg.plan === 'split' ? 'Reserva de la inscripción.' : 'Pago completo de la inscripción.';
+    $('simpay').showModal();
+  }
+  function simulate(status, btn) {
+    busy(btn, true);
+    XR.api('POST', '/registrations/me/simulate', { reference: simRef, status: status })
+      .then(function (res) {
+        $('simpay').close();
+        route(res.registration);
+        if (status === 'DECLINED') showAlert('Pago rechazado (simulado). Puedes intentarlo de nuevo.');
+      })
+      .catch(function (err) { $('simpay').close(); fail(err); })
+      .then(function () { busy(btn, false); });
+  }
+  $('simpay-ok').addEventListener('click', function () { simulate('APPROVED', $('simpay-ok')); });
+  $('simpay-no').addEventListener('click', function () { simulate('DECLINED', $('simpay-no')); });
+  // Con Esc no se cierra: la salida es aprobar o rechazar.
+  $('simpay').addEventListener('cancel', function (e) { e.preventDefault(); });
+
   // ---------- enrutamiento por estado ----------
 
   function route(reg) {
     state.reg = reg;
     state.event = reg.event;
+    paintTestMode();
     if (reg.status === 'draft') {
       if (reg.step >= 3 && reg.distance && reg.category) openPago(); else openCarrera();
     } else {
@@ -249,6 +324,13 @@
       ])]));
     });
     fillCategories();
+    var withJersey = jerseyOpen() && jerseySizes().length > 0;
+    $('talla-field').hidden = !withJersey;
+    if (withJersey) {
+      fillTallas($('talla'), (r.form_data || {}).talla);
+      $('talla-hint').textContent = 'El jersey se fabrica por adelantado con esta talla' +
+        (jerseyBy() ? ' y se incluye si tu inscripción queda pagada a más tardar el ' + XR.dateBogota(jerseyBy()) + '.' : '.');
+    }
     // Código recibido por enlace o QR (?codigo=...): se aplica una vez, si aún no hay otro.
     var pending = takePendingCode();
     if (pending && !r.promo) {
@@ -290,6 +372,10 @@
   $('category').addEventListener('change', function (e) {
     if (e.target.value) patch({ category: e.target.value }).catch(fail);
   });
+  $('talla').addEventListener('change', function (e) {
+    $('talla').setAttribute('aria-invalid', 'false');
+    if (e.target.value) patch({ form_data: { talla: e.target.value } }).catch(fail);
+  });
   $('promo-apply').addEventListener('click', function () {
     var btn = $('promo-apply'), removing = !!state.reg.promo;
     var code = $('promo').value.trim();
@@ -311,6 +397,7 @@
     var r = state.reg;
     if (!r.distance) { showAlert('Elige la distancia.'); return; }
     if (!r.category) { $('category').setAttribute('aria-invalid', 'true'); $('category').focus(); showAlert('Elige tu categoría.'); return; }
+    if (!$('talla-field').hidden && !$('talla').value) { $('talla').setAttribute('aria-invalid', 'true'); $('talla').focus(); showAlert('Elige la talla de tu jersey.'); return; }
     var btn = e.target.querySelector('button[type=submit]');
     busy(btn, true);
     patch({ step: 3 }).then(openPago).catch(fail).then(function () { busy(btn, false); });
@@ -326,7 +413,7 @@
     [
       { id: 'full', title: 'Pago completo', amount: XR.cop(r.total_cents), sub: 'Un solo pago y tu inscripción queda confirmada.' },
       { id: 'split', title: 'Reserva + saldo', amount: XR.cop(s.reserve) + ' hoy',
-        sub: ev.split_available ? 'Aseguras tu cupo hoy y pagas ' + XR.cop(s.balance) + ' hasta el ' + XR.dateBogota(ev.balance_due_at) + '.' : 'Ya no está disponible para esta fecha.',
+        sub: ev.split_available ? 'Aseguras tu cupo hoy y pagas ' + XR.cop(s.balance) + ' hasta el ' + XR.dateBogota(ev.balance_due_at) + '. La reserva no se devuelve si no completas el pago.' : 'Ya no está disponible para esta fecha.',
         disabled: !ev.split_available },
     ].forEach(function (p) {
       var input = el('input', { type: 'radio', name: 'plan', value: p.id });
@@ -337,6 +424,10 @@
         el('span', { class: 'option-sub', text: p.sub }),
       ])]));
     });
+    if (!jerseyBy()) note('pay-jersey', '');
+    else if (jerseyOpen()) note('pay-jersey', 'Jersey incluido si tu inscripción queda pagada por completo a más tardar el ' + XR.dateBogota(jerseyBy()) +
+      '. Con reserva + saldo, si pagas el saldo después de esa fecha conservas tu cupo, sin jersey.');
+    else note('pay-jersey', 'El cierre de inscripciones con jersey fue el ' + XR.dateBogota(jerseyBy()) + ': esta inscripción no incluye jersey.', true);
     // Términos ya aceptados en un intento anterior: la casilla aparece marcada.
     $('terms').checked = !!r.terms_accepted;
     show('pago');
@@ -356,7 +447,10 @@
   function goCheckout(btn, body) {
     busy(btn, true, 'Abriendo la pasarela de pagos…');
     return XR.api('POST', '/registrations/me/checkout', body || {})
-      .then(function (c) { window.location.href = c.checkout_url; })
+      .then(function (c) {
+        if (c.simulated) { busy(btn, false); openSimPay(c); return; }
+        window.location.href = c.checkout_url;
+      })
       .catch(function (err) { busy(btn, false); checkoutFailed(err); });
   }
 
@@ -392,18 +486,35 @@
     var r = state.reg, ev = state.event;
     var tag = $('estado-tag'), next = r.installments.filter(function (i) { return i.status === 'pending'; })[0];
     $('estado-due').hidden = true; $('pay-balance').hidden = true; $('extra').hidden = true;
+    $('due-jersey-wrap').hidden = true; $('due-date-label').textContent = 'Fecha límite';
+    note('estado-jersey', '');
+    var fd = r.form_data || {}, jb = jerseyBy();
     if (r.status === 'paid') {
       tag.textContent = 'Inscripción confirmada'; tag.className = 'tag';
       $('estado-title').textContent = 'Nos vemos en la salida';
       $('estado-lead').textContent = 'Recibimos el pago completo de ' + XR.cop(r.total_cents) + '. La confirmación llegó a tu WhatsApp. Referencia: ' + r.short_id + '.';
+      if (r.jersey_included === false) note('estado-jersey', 'Tu inscripción no incluye jersey: el pago se completó después del cierre de inscripciones con jersey.', true);
+      else if (fd.talla) note('estado-jersey', 'Jersey incluido, talla ' + fd.talla + '.');
+      else if (jerseyOpen() && jerseySizes().length) note('estado-jersey', 'Jersey incluido: elige tu talla abajo.');
       $('extra').hidden = false;
     } else if (r.status === 'reserved') {
       tag.textContent = 'Cupo reservado'; tag.className = 'tag warn';
       $('estado-title').textContent = 'Te falta el saldo';
       $('estado-lead').textContent = 'Recibimos tu reserva de ' + XR.cop(r.paid_cents) + '. Paga el saldo antes de la fecha límite para confirmar tu inscripción.';
+      var due = next && next.due_at;
+      if (jb && jerseyOpen() && (!due || new Date(jb) < new Date(due))) {
+        note('estado-jersey', 'Paga el saldo a más tardar el ' + XR.dateBogota(jb) + ' para recibir tu jersey' + (fd.talla ? ' (talla ' + fd.talla + ')' : '') +
+          '. Después y hasta el ' + (due ? XR.dateBogota(due) : 'último plazo') + ' conservas tu cupo, sin jersey. La reserva no se devuelve si no completas el pago.');
+        $('due-jersey').textContent = XR.dateBogota(jb); $('due-jersey-wrap').hidden = false;
+        $('due-date-label').textContent = 'Último plazo, sin jersey';
+      } else if (jb && !jerseyOpen()) {
+        note('estado-jersey', 'El plazo para recibir jersey cerró el ' + XR.dateBogota(jb) + '. Si pagas el saldo a tiempo conservas tu cupo, sin jersey. La reserva no se devuelve si no completas el pago.', true);
+      } else {
+        note('estado-jersey', 'La reserva no se devuelve si no completas el pago a tiempo.');
+      }
       if (next) {
         $('due-amount').textContent = XR.cop(next.amount_cents);
-        $('due-date').textContent = next.due_at ? XR.dateBogota(next.due_at) : '—';
+        $('due-date').textContent = due ? XR.dateBogota(due) : '—';
         $('estado-due').hidden = false; $('pay-balance').hidden = false;
         $('pay-balance').textContent = 'Pagar el saldo de ' + XR.cop(next.amount_cents);
       }
@@ -415,7 +526,12 @@
         ? 'Se empezó una inscripción nueva con este documento. Retómala con tu documento o con el último enlace que llegó a tu WhatsApp. Referencia: ' + r.short_id + '.'
         : 'El plazo terminó y el cupo fue liberado. Si crees que es un error, escríbenos por WhatsApp con la referencia ' + r.short_id + '.';
     }
-    var fd = r.form_data || {};
+    var tallaOn = !$('extra').hidden && r.jersey_included !== false && jerseyOpen() && jerseySizes().length > 0;
+    $('extra-talla-field').hidden = !tallaOn;
+    if (tallaOn) {
+      fillTallas($('extra_talla'), fd.talla);
+      $('extra-talla-hint').textContent = jb ? 'Puedes cambiarla hasta el ' + XR.dateBogota(jb) + '; después se manda a fabricar.' : 'Puedes cambiarla hasta el cierre del pedido de jerseys.';
+    }
     $('emergency_name').value = fd.emergency_name || '';
     $('emergency_phone').value = fd.emergency_phone || '';
     $('eps').value = fd.eps || '';
@@ -436,7 +552,8 @@
     $('consent').checked = false;
     try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) { /* nada */ }
     renderPlate();
-    if (state.event && !state.event.registration_open) { show('cerrado'); return; }
+    paintTestMode();
+    if (state.event && !state.event.registration_open && !state.test) { show('cerrado'); return; }
     loadTurnstile();
     show('datos');
   });
@@ -451,13 +568,14 @@
       return;
     }
     var body = { form_data: { emergency_name: $('emergency_name').value.trim(), emergency_phone: $('emergency_phone').value.trim(), eps: eps } };
+    if (!$('extra-talla-field').hidden && $('extra_talla').value) body.form_data.talla = $('extra_talla').value;
     if (eps && $('eps_consent').checked) body.sensitive_consent = true;
     var btn = e.target.querySelector('button');
     busy(btn, true);
     patch(body)
-      .then(function () { msg.textContent = 'Datos guardados.'; msg.className = 'hint ok'; })
+      .then(function () { msg.textContent = 'Datos guardados.'; msg.className = 'hint ok'; if (state.reg.status === 'paid' && state.reg.form_data.talla) note('estado-jersey', 'Jersey incluido, talla ' + state.reg.form_data.talla + '.'); })
       .catch(function (err) {
-        if (err.code === 'SENSITIVE_CONSENT_REQUIRED' || err.status === 422) { msg.textContent = err.message; msg.className = 'hint err'; } else { fail(err); }
+        if (err.code === 'SENSITIVE_CONSENT_REQUIRED' || err.code === 'JERSEY_CLOSED' || err.status === 422) { msg.textContent = err.message; msg.className = 'hint err'; } else { fail(err); }
       })
       .then(function () { busy(btn, false); });
   });
@@ -474,6 +592,8 @@
     var help = waLink('Hola, necesito ayuda con mi inscripción a XUACHA RACE');
     $('foot-wa').href = help; $('closed-wa').href = help;
     captureCodeFromUrl();
+    captureTestKey();
+    paintTestMode();
     XR.Token.takeFromUrl();
     restoreDraft();
 
@@ -486,7 +606,7 @@
       return XR.api('GET', '/event').then(function (ev) {
         state.event = ev;
         renderPlate();
-        if (!ev.registration_open) { show('cerrado'); return; }
+        if (!ev.registration_open && !ev.test_mode) { show('cerrado'); return; }
         loadTurnstile();
         show('datos');
       });

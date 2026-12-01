@@ -8,7 +8,8 @@ import { cancelPending, enqueue, templates, TRANSACTIONAL_TEMPLATES } from './me
 import { applyTransactionUpdate } from './payments.ts';
 import { computeDiscount, splitAmounts } from './pricing.ts';
 import {
-  addDays, addHours, ApiError, atBogotaHour, inContactWindow, nextContactSlot, normalizePhone, otp6, randomToken, safeEqual, sha256Hex, shortId,
+  addDays, addHours, ApiError, atBogotaHour, formatCop, inContactWindow, nextContactSlot, normalizePhone, otp6, randomToken, safeEqual,
+  sha256Hex, shortId,
 } from './util.ts';
 import { buildCheckoutUrl, fetchByReference, fetchTransaction, verifyEvent, type WompiConfig } from './wompi.ts';
 
@@ -22,6 +23,7 @@ export type AppConfig = {
   adminApiKey: string;
   turnstileSecret?: string;   // opcional: desafío anti-bot en el paso 1
   n8nWebhookUrl?: string;     // opcional: aviso para entrega inmediata
+  testModeKey?: string;       // opcional: activa el modo prueba (inscripciones marcadas y pagos simulados)
 };
 
 export type Deps = {
@@ -40,10 +42,12 @@ export const ACTIVE = ['draft', 'reserved', 'paid'];
 export const DOC_TYPES = ['CC', 'CE', 'PP'];
 // Versión de la Política de tratamiento de datos y de los Términos y condiciones publicados en el sitio.
 // Se guarda con cada autorización y aceptación como prueba (Decreto 1377 de 2013, art. 7; Ley 1480 de 2011, art. 50).
-export const POLICY_VERSION = '2026-11-20';
+export const POLICY_VERSION = '2026-12-01';
 // Días después de la carrera en que se borran la EPS y el contacto de emergencia.
 export const RACE_DATA_DAYS = 30;
-export const TERMS_VERSION = '2026-11-20';
+export const TERMS_VERSION = '2026-12-01';
+// Tallas del jersey (se fabrica por adelantado con la talla registrada). Confirmar con el proveedor.
+export const JERSEY_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
 export const CHECKOUT_TTL_MIN = 30;
 export const MAX_BODY_BYTES = 32 * 1024;
 export const DRAIN_MAX_BYTES = 16 * 1024 * 1024;
@@ -56,8 +60,8 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
 
   app.use('*', cors({
     origin: (origin) => (cfg.allowedOrigins.includes(origin) ? origin : null),
-    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'OPTIONS'],
-    allowHeaders: ['Content-Type', 'Authorization'],
+    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-Test-Key'],
     maxAge: 600,
   }));
 
@@ -133,6 +137,9 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
 
   const bad = (message: string) => new ApiError(422, 'VALIDATION_ERROR', message);
 
+  // Panel: ?test=1 muestra solo las inscripciones de prueba; sin él, solo las reales.
+  const testView = (c: any) => c.req.query('test') === '1';
+
   function requireKey(c: any, expected: string) {
     const got = (c.req.header('authorization') || '').replace(/^Bearer\s+/i, '');
     if (!expected || !safeEqual(got, expected)) throw new ApiError(401, 'UNAUTHORIZED', 'No autorizado');
@@ -143,6 +150,19 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
     if (cfg.adminApiKey && safeEqual(got, cfg.adminApiKey)) return;
     await rateLimit(sql, `adm:${clientIp(c)}`, 10, 900, now());
     throw new ApiError(401, 'UNAUTHORIZED', 'No autorizado');
+  }
+
+  /**
+   * Modo prueba: con el encabezado X-Test-Key igual a TEST_MODE_KEY se puede inscribir aunque las
+   * inscripciones estén cerradas. Esas inscripciones quedan marcadas (is_test), sus pagos son simulados,
+   * no cuentan en los totales reales y se borran desde el panel. Una llave errada responde 401.
+   */
+  async function isTestRequest(c: any): Promise<boolean> {
+    const got = c.req.header('x-test-key');
+    if (got == null || got === '') return false;
+    if (cfg.testModeKey && safeEqual(String(got), cfg.testModeKey)) return true;
+    await rateLimit(sql, `tst:${clientIp(c)}`, 10, 900, now());
+    throw new ApiError(401, 'TEST_KEY_INVALID', 'La llave de prueba no es válida o el modo prueba está apagado.');
   }
 
   /** Autentica por token de reanudación o de enlace y devuelve la inscripción. */
@@ -163,19 +183,24 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
     return reg;
   }
 
-  function publicEvent(event: any, t: Date) {
+  // Mientras las inscripciones estén cerradas no se publica el valor: puede cambiar antes de abrir.
+  function publicEvent(event: any, t: Date, priced = false, test = false) {
     const split = splitAmounts(event.base_cents, event.reserve_pct);
+    const show = priced || event.registration_open;
     return {
       id: event.id,
       name: event.name,
       event_date: event.event_date_iso,
       currency: event.currency,
-      base_cents: event.base_cents,
+      base_cents: show ? event.base_cents : null,
       reserve_pct: event.reserve_pct,
-      reserve_cents: split.reserve,
+      reserve_cents: show ? split.reserve : null,
       balance_due_at: event.balance_due_at,
+      jersey_deadline_at: event.jersey_deadline_at ?? null,
+      jersey_sizes: JERSEY_SIZES,
       split_available: t < event.split_closes_at,
       registration_open: event.registration_open,
+      test_mode: test,
       catalog: event.catalog,
     };
   }
@@ -207,11 +232,13 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
       form_data: reg.form_data,
       terms_accepted: !!reg.terms_accepted_at,
       sensitive_consent: !!reg.sensitive_consent_at,
+      is_test: !!reg.is_test,
+      jersey_included: reg.jersey_included ?? null,
       participant: {
         full_name: p.full_name, doc_type: p.doc_type, doc_number: p.doc_number,
         email: p.email, whatsapp: p.whatsapp_e164,
       },
-      event: publicEvent(event, t),
+      event: publicEvent(event, t, true, !!reg.is_test),
     };
   }
 
@@ -279,14 +306,19 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
     ok: true, build: build ?? null, gateway_configured: gatewayReady(),
     gateway_env: keyEnv, gateway_mismatch: Boolean(keyEnv && apiEnv !== 'other' && keyEnv !== apiEnv),
     admin_configured: Boolean(cfg.adminApiKey), internal_configured: Boolean(cfg.internalApiKey),
+    test_mode_configured: Boolean(cfg.testModeKey),
   }));
 
-  app.get('/event', async (c) => c.json(publicEvent(await getEvent(sql, cfg.eventId), now())));
+  app.get('/event', async (c) => {
+    const test = await isTestRequest(c);
+    return c.json(publicEvent(await getEvent(sql, cfg.eventId), now(), test, test));
+  });
 
   // Paso 1: crea el borrador con los cuatro datos mínimos.
   app.post('/registrations', async (c) => {
     const body = await readJson(c);
     const t = now();
+    const test = await isTestRequest(c);
 
     const fullName = String(body.full_name ?? '').normalize('NFC').trim().replace(/\s+/g, ' ');
     const docType = String(body.doc_type ?? '').toUpperCase();
@@ -322,10 +354,15 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
 
     const reg = await sql.begin(async (tx: any) => {
       const event = await getEvent(tx, cfg.eventId);
-      if (!event.registration_open) throw new ApiError(409, 'REGISTRATION_CLOSED', 'Las inscripciones no están abiertas');
+      if (!event.registration_open && !test) throw new ApiError(409, 'REGISTRATION_CLOSED', 'Las inscripciones no están abiertas');
 
       let [person] = await tx`
         select * from participants where doc_type = ${docType} and doc_number = ${docNumber} for update`;
+      if (person && test) {
+        // Una prueba nunca toca los datos de alguien inscrito de verdad.
+        const [real] = await tx`select 1 from registrations where participant_id = ${person.id} and not is_test limit 1`;
+        if (real) throw new ApiError(409, 'TEST_DOC_IN_USE', 'Ese documento tiene una inscripción real. Usa otro número para la prueba.');
+      }
       if (person) {
         const [active] = await tx`
           select id, status from registrations
@@ -357,10 +394,10 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
 
       const [created] = await tx`
         insert into registrations
-          (short_id, event_id, participant_id, base_cents, total_cents, resume_token_hash, token_expires_at, created_at, updated_at)
+          (short_id, event_id, participant_id, base_cents, total_cents, resume_token_hash, token_expires_at, is_test, created_at, updated_at)
         values
           (${shortId()}, ${event.id}, ${person.id}, ${event.base_cents}, ${event.base_cents}, ${tokenHash},
-           ${addDays(t, event.draft_ttl_days)}, ${t}, ${t})
+           ${addDays(t, event.draft_ttl_days)}, ${test}, ${t}, ${t})
         returning *`;
 
       // Recordatorios de borrador abandonado: 1 h y 24 h. Se cancelan con el primer pago.
@@ -372,7 +409,7 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
           scheduledAt: nextContactSlot(addHours(t, hours)), dedupeKey: `draft:${created.id}:${key}`,
         });
       }
-      await tx`insert into audit_log (registration_id, action, detail) values (${created.id}, 'registration_created', ${tx.json({ ip: clientIp(c) })})`;
+      await tx`insert into audit_log (registration_id, action, detail) values (${created.id}, 'registration_created', ${tx.json({ ip: clientIp(c), test })})`;
       return created;
     });
 
@@ -397,6 +434,16 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
         if (!body.form_data || typeof body.form_data !== 'object' || Array.isArray(body.form_data)) throw bad('form_data inválido');
         const merged = { ...reg.form_data, ...body.form_data };
         if (JSON.stringify(merged).length > 4000) throw bad('form_data demasiado grande');
+        if ('talla' in body.form_data) {
+          const talla = String(body.form_data.talla ?? '').trim().toUpperCase();
+          if (talla && !JERSEY_SIZES.includes(talla)) throw bad('Elige una talla de la lista');
+          // Los jerseys se mandan a fabricar al cierre: después ya no se cambia la talla.
+          const before = reg.form_data?.talla ?? '';
+          if (talla !== before && event.jersey_deadline_at && t > new Date(event.jersey_deadline_at)) {
+            throw new ApiError(409, 'JERSEY_CLOSED', 'El pedido de jerseys ya cerró: la talla no se puede cambiar.');
+          }
+          if (talla) merged.talla = talla; else delete merged.talla;
+        }
         const phone = String(merged.emergency_phone ?? '').trim();
         if (phone && !/^\+?\d[\d\s-]{6,18}$/.test(phone)) throw bad('Revisa el teléfono del contacto de emergencia');
         // La EPS es un dato sensible (salud): se guarda solo con autorización expresa y es opcional
@@ -504,9 +551,11 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
   app.post('/registrations/me/checkout', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) ?? {};
     const t = now();
-    if (!gatewayReady()) throw new ApiError(503, 'GATEWAY_NOT_CONFIGURED', 'El pago en línea aún no está habilitado.');
+    const test = await isTestRequest(c);
     const out = await sql.begin(async (tx: any) => {
       const reg = await authRegistration(c, tx, true);
+      if (reg.is_test && !test) throw new ApiError(403, 'TEST_ONLY', 'Esta es una inscripción de prueba: ábrela con el enlace de prueba.');
+      if (!reg.is_test && !gatewayReady()) throw new ApiError(503, 'GATEWAY_NOT_CONFIGURED', 'El pago en línea aún no está habilitado.');
       await rateLimit(tx, `checkout:${reg.id}`, 12, 3600, t);
       if (!['draft', 'reserved'].includes(reg.status)) throw new ApiError(409, 'INSTALLMENT_NOT_PAYABLE', 'No hay pagos pendientes');
       if (!reg.plan) throw bad('Elige el plan de pago primero');
@@ -519,7 +568,7 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
       const event = await getEvent(tx, reg.event_id);
 
       if (reg.status === 'draft') {
-        if (!event.registration_open) throw new ApiError(409, 'REGISTRATION_CLOSED', 'Las inscripciones no están abiertas');
+        if (!event.registration_open && !reg.is_test) throw new ApiError(409, 'REGISTRATION_CLOSED', 'Las inscripciones no están abiertas');
         // La reserva se paga dentro del plazo del plan en cuotas; después el saldo vencería de inmediato.
         if (reg.plan === 'split' && t >= event.split_closes_at) {
           throw new ApiError(409, 'PLAN_NOT_AVAILABLE', 'El pago en 2 cuotas ya cerró. Elige pago completo.');
@@ -568,6 +617,13 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
         insert into payment_attempts (reference, registration_id, installment_id, amount_cents, currency, expires_at, created_at, updated_at)
         values (${reference}, ${reg.id}, ${inst.id}, ${inst.amount_cents}, ${event.currency}, ${expiresAt}, ${t}, ${t})`;
 
+      if (reg.is_test) {
+        // Pasarela simulada: el formulario muestra aprobar o rechazar (POST /registrations/me/simulate).
+        return {
+          reference, installment: inst.seq, amount_in_cents: inst.amount_cents, currency: event.currency,
+          expires_at: expiresAt.toISOString(), checkout_url: null, simulated: true,
+        };
+      }
       const checkoutUrl = await buildCheckoutUrl(cfg.wompi, {
         reference,
         amountInCents: inst.amount_cents,
@@ -582,6 +638,28 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
       };
     });
     return c.json(out, 201);
+  });
+
+  // Modo prueba: aprueba o rechaza el pago abierto de una inscripción de prueba, por el mismo camino
+  // que un evento de la pasarela (cuotas, códigos, mensajes y bitácora).
+  app.post('/registrations/me/simulate', async (c) => {
+    const body = await readJson(c);
+    if (!(await isTestRequest(c))) throw new ApiError(403, 'TEST_ONLY', 'Solo disponible en modo prueba.');
+    const reg = await authRegistration(c);
+    if (!reg.is_test) throw new ApiError(403, 'TEST_ONLY', 'Solo las inscripciones de prueba admiten pagos simulados.');
+    const status = String(body.status ?? '').toUpperCase();
+    if (!['APPROVED', 'DECLINED'].includes(status)) throw bad('Estado inválido');
+    const reference = String(body.reference ?? '');
+    const [attempt] = await sql`
+      select * from payment_attempts where reference = ${reference} and registration_id = ${reg.id} and status = 'CREATED'`;
+    if (!attempt) throw new ApiError(404, 'NOT_FOUND', 'No hay un pago abierto con esa referencia.');
+    const result = await sql.begin((tx: any) => applyTransactionUpdate(tx, {
+      reference, txId: `SIM-${shortId(8)}`, status, amountInCents: attempt.amount_cents, currency: attempt.currency,
+      methodType: 'SIMULADO', source: 'simulated',
+    }, { now: now(), siteUrl: cfg.siteUrl }));
+    pingN8n();
+    const [fresh] = await sql`select * from registrations where id = ${reg.id}`;
+    return c.json({ result, registration: await view(sql, fresh) });
   });
 
   // Página de resultado: la API consulta la transacción directamente en Wompi.
@@ -970,7 +1048,7 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
       join registrations r on r.id = a.registration_id
       join participants p on p.id = r.participant_id
       left join promo_codes pc on pc.id = r.promo_code_id
-      where r.event_id = ${cfg.eventId} and a.status = 'APPROVED'
+      where r.event_id = ${cfg.eventId} and a.status = 'APPROVED' and r.is_test = ${testView(c)}
       order by a.updated_at`;
     return c.json({ payments: rows });
   });
@@ -983,7 +1061,7 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
         coalesce((select sum(a.amount_cents) from payment_attempts a where a.registration_id = r.id and a.status = 'APPROVED'), 0)::int as collected_cents,
         coalesce((select sum(i.amount_cents) from installments i where i.registration_id = r.id and i.status = 'paid'), 0)::int as paid_installments_cents
       from registrations r join participants p on p.id = r.participant_id
-      where r.event_id = ${cfg.eventId}
+      where r.event_id = ${cfg.eventId} and r.is_test = ${testView(c)}
       order by r.short_id`;
     const problemOf = (r: any): string | null => {
       if (r.collected_cents !== r.paid_installments_cents) return 'Lo cobrado no coincide con las cuotas marcadas como pagadas';
@@ -999,30 +1077,214 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
       select l.at, l.action, r.short_id, l.detail
       from audit_log l left join registrations r on r.id = l.registration_id
       where l.action in ('duplicate_payment','amount_mismatch','voided_after_approved','payment_on_closed_registration','promo_over_limit','unknown_reference')
+        and coalesce(r.is_test, false) = ${testView(c)}
       order by l.at desc limit 200`;
     return c.json({ ok: mismatches.length === 0 && review.length === 0, mismatches, retained, review });
   });
 
   app.get('/admin/summary', async (c) => {
     await requireAdmin(c);
+    const test = testView(c);
     const byStatus = await sql`
-      select status, count(*)::int as n from registrations where event_id = ${cfg.eventId} group by status order by status`;
+      select status, count(*)::int as n from registrations
+      where event_id = ${cfg.eventId} and is_test = ${test} group by status order by status`;
     const [money] = await sql`
       select coalesce(sum(a.amount_cents), 0)::bigint as collected_cents, count(*)::int as approved_payments
       from payment_attempts a join registrations r on r.id = a.registration_id
-      where r.event_id = ${cfg.eventId} and a.status = 'APPROVED'`;
+      where r.event_id = ${cfg.eventId} and a.status = 'APPROVED' and r.is_test = ${test}`;
     const [pending] = await sql`
       select coalesce(sum(i.amount_cents), 0)::bigint as receivable_cents
       from installments i join registrations r on r.id = i.registration_id
-      where r.event_id = ${cfg.eventId} and r.status = 'reserved' and i.status = 'pending'`;
+      where r.event_id = ${cfg.eventId} and r.status = 'reserved' and i.status = 'pending' and r.is_test = ${test}`;
     const byDistance = await sql`
       select coalesce(distance, 'sin elegir') as distance, count(*)::int as n from registrations
-      where event_id = ${cfg.eventId} and status in ('reserved','paid') group by 1 order by 1`;
+      where event_id = ${cfg.eventId} and status in ('reserved','paid') and is_test = ${test} group by 1 order by 1`;
+    const [jersey] = await sql`
+      select count(*) filter (where jersey_included)::int as included, count(*) filter (where jersey_included = false)::int as excluded
+      from registrations where event_id = ${cfg.eventId} and status = 'paid' and is_test = ${test}`;
     return c.json({
       registrations: byStatus, by_distance: byDistance,
       collected_cents: Number(money.collected_cents), approved_payments: money.approved_payments,
       receivable_cents: Number(pending.receivable_cents),
+      jersey_included: jersey.included, jersey_excluded: jersey.excluded,
+      test_mode_available: Boolean(cfg.testModeKey),
     });
+  });
+
+  // ---------- inscripciones: listado, trazabilidad y pagos registrados a mano ----------
+
+  app.get('/admin/registrations', async (c) => {
+    await requireAdmin(c);
+    const rows = await sql`
+      select r.short_id, r.status, r.plan, r.distance, r.category, r.base_cents, r.discount_cents, r.total_cents,
+             r.created_at, r.reserved_at, r.paid_at, r.updated_at, r.jersey_included, r.is_test,
+             r.form_data->>'talla' as talla, r.terms_accepted_at, r.sensitive_consent_at,
+             p.full_name, p.doc_type, p.doc_number, p.email, p.whatsapp_e164, p.consent_at, p.consent_version,
+             pc.code as promo_code,
+             coalesce((select sum(i.amount_cents) from installments i where i.registration_id = r.id and i.status = 'paid'), 0)::int as paid_cents,
+             (select min(i.due_at) from installments i where i.registration_id = r.id and i.status = 'pending') as next_due_at
+      from registrations r
+      join participants p on p.id = r.participant_id
+      left join promo_codes pc on pc.id = r.promo_code_id
+      where r.event_id = ${cfg.eventId} and r.is_test = ${testView(c)}
+      order by r.created_at desc
+      limit 5000`;
+    return c.json({ registrations: rows });
+  });
+
+  const refParam = (c: any) => {
+    const ref = String(c.req.param('ref') ?? '').toUpperCase();
+    if (!/^[A-Z0-9]{4,16}$/.test(ref)) throw bad('Referencia de inscripción inválida');
+    return ref;
+  };
+
+  // Trazabilidad completa de una inscripción: datos, autorizaciones, cuotas, pagos, mensajes y bitácora.
+  app.get('/admin/registrations/:ref', async (c) => {
+    await requireAdmin(c);
+    const ref = refParam(c);
+    const [reg] = await sql`select * from registrations where event_id = ${cfg.eventId} and short_id = ${ref}`;
+    if (!reg) throw new ApiError(404, 'NOT_FOUND', 'Inscripción no encontrada');
+    const [person] = await sql`
+      select doc_type, doc_number, full_name, email, whatsapp_e164, consent_at, consent_version, created_at
+      from participants where id = ${reg.participant_id}`;
+    const installments = await sql`
+      select seq, amount_cents, due_at, status, paid_at from installments where registration_id = ${reg.id} order by seq`;
+    const payments = await sql`
+      select reference, amount_cents, currency, status, gateway, gateway_tx_id, method_type, created_at, updated_at
+      from payment_attempts where registration_id = ${reg.id} order by created_at`;
+    const messages = await sql`
+      select template, status, scheduled_at, sent_at, attempts, last_error, body
+      from notifications_outbox where registration_id = ${reg.id} order by scheduled_at, created_at`;
+    const history = await sql`select at, action, detail from audit_log where registration_id = ${reg.id} order by at, id`;
+    const [promo] = reg.promo_code_id ? await sql`select code, type, value, batch from promo_codes where id = ${reg.promo_code_id}` : [null];
+    return c.json({
+      registration: {
+        short_id: reg.short_id, status: reg.status, step: reg.step, plan: reg.plan, distance: reg.distance, category: reg.category,
+        base_cents: reg.base_cents, discount_cents: reg.discount_cents, total_cents: reg.total_cents,
+        created_at: reg.created_at, reserved_at: reg.reserved_at, paid_at: reg.paid_at, updated_at: reg.updated_at,
+        is_test: reg.is_test, jersey_included: reg.jersey_included, form_data: reg.form_data,
+        terms_accepted_at: reg.terms_accepted_at, terms_version: reg.terms_version, sensitive_consent_at: reg.sensitive_consent_at,
+      },
+      participant: person, promo, installments, payments,
+      // Los enlaces de los mensajes llevan una llave de acceso: no se muestran.
+      messages: messages.map((m: any) => ({ ...m, body: String(m.body).replace(/#t=rt_[\w-]+/g, '#t=…') })),
+      history,
+    });
+  });
+
+  // Pago recibido por fuera de la pasarela (QR, transferencia, efectivo): se registra con el número del
+  // comprobante y sigue el mismo camino que un pago aprobado por la pasarela.
+  app.post('/admin/registrations/:ref/payments', async (c) => {
+    await requireAdmin(c);
+    const ref = refParam(c);
+    const body = await readJson(c);
+    const method = String(body.method ?? '').toUpperCase();
+    if (!['QR', 'TRANSFERENCIA', 'EFECTIVO', 'OTRO'].includes(method)) throw bad('Medio de pago inválido');
+    const receipt = String(body.receipt ?? '').trim();
+    if (!/^[\w\-./# ]{3,60}$/.test(receipt)) throw bad('Escribe el número del comprobante (3 a 60 letras o números)');
+    const amount = Number(body.amount_cents);
+    const note = textOrNull(body.note, 200);
+    const t = now();
+    const out = await sql.begin(async (tx: any) => {
+      const [reg] = await tx`select * from registrations where event_id = ${cfg.eventId} and short_id = ${ref} for update`;
+      if (!reg) throw new ApiError(404, 'NOT_FOUND', 'Inscripción no encontrada');
+      if (!['draft', 'reserved'].includes(reg.status)) throw new ApiError(409, 'INSTALLMENT_NOT_PAYABLE', 'La inscripción no tiene pagos pendientes');
+      if (!reg.plan) throw bad('La inscripción aún no tiene plan de pago: la persona debe elegirlo en el formulario.');
+      const [inst] = await tx`
+        select * from installments where registration_id = ${reg.id} and status = 'pending' order by seq limit 1 for update`;
+      if (!inst) throw new ApiError(409, 'INSTALLMENT_NOT_PAYABLE', 'La inscripción no tiene pagos pendientes');
+      if (!Number.isInteger(amount) || amount !== inst.amount_cents) {
+        throw bad(`El valor debe ser exactamente ${formatCop(inst.amount_cents)} (cuota ${inst.seq})`);
+      }
+      const [used] = await tx`
+        select 1 from payment_attempts where lower(gateway_tx_id) = ${receipt.toLowerCase()} and status = 'APPROVED' limit 1`;
+      if (used) throw new ApiError(409, 'RECEIPT_USED', 'Ese comprobante ya está registrado en otro pago.');
+      const event = await getEvent(tx, reg.event_id);
+      const [{ n }] = await tx`select count(*)::int as n from payment_attempts where installment_id = ${inst.id}`;
+      const reference = `${event.ref_prefix}-${reg.short_id}-C${inst.seq}-M${n + 1}`;
+      await tx`
+        insert into payment_attempts (reference, registration_id, installment_id, amount_cents, currency, expires_at, gateway, created_at, updated_at)
+        values (${reference}, ${reg.id}, ${inst.id}, ${inst.amount_cents}, ${event.currency}, ${t}, 'manual', ${t}, ${t})`;
+      await tx`insert into audit_log (registration_id, action, detail)
+        values (${reg.id}, 'manual_payment', ${tx.json({ ip: clientIp(c), method, receipt, amount_cents: amount, reference, note })})`;
+      const result = await applyTransactionUpdate(tx, {
+        reference, txId: receipt, status: 'APPROVED', amountInCents: amount, currency: event.currency, methodType: method, source: 'manual',
+      }, { now: t, siteUrl: cfg.siteUrl });
+      return { reference, result };
+    });
+    pingN8n();
+    return c.json(out, 201);
+  });
+
+  // Códigos personales para una lista de documentos: uno por documento, de un solo uso.
+  app.post('/admin/promo-codes/personal', async (c) => {
+    await requireAdmin(c);
+    const body = await readJson(c);
+    const raw: any[] = Array.isArray(body.docs) ? body.docs : [];
+    const docs = [...new Set(raw.map((d) => String(d ?? '').trim().toUpperCase().replace(/[.\s-]/g, '')).filter(Boolean))];
+    if (!docs.length) throw bad('Agrega al menos un número de documento');
+    if (docs.length > 1000) throw bad('Máximo 1000 documentos por carga');
+    const invalid = docs.filter((d) => !/^[0-9A-Z]{5,15}$/.test(d));
+    if (invalid.length) throw bad(`Documentos inválidos: ${invalid.slice(0, 5).join(', ')}${invalid.length > 5 ? '…' : ''}`);
+    const prefix = String(body.prefix ?? 'P').trim().toUpperCase();
+    if (!/^[A-Z0-9]{1,12}$/.test(prefix)) throw bad('Prefijo inválido (1 a 12 letras o números)');
+    const f = promoFields({ ...body, max_redemptions: 1, per_document_limit: 1, allowed_doc_number: null });
+    const batch = textOrNull(body.batch, 40) ?? `LISTA-${now().toISOString().slice(0, 10)}`;
+    const result = await sql.begin(async (tx: any) => {
+      // Volver a cargar la misma lista en el mismo lote no duplica códigos.
+      const existing = await tx`
+        select allowed_doc_number from promo_codes
+        where event_id = ${cfg.eventId} and batch = ${batch} and allowed_doc_number = any(${docs})`;
+      const skip = new Set(existing.map((r: any) => r.allowed_doc_number));
+      const created: any[] = [];
+      for (const doc of docs) {
+        if (skip.has(doc)) continue;
+        for (let i = 0; i < 5; i++) {
+          const [row] = await tx`
+            insert into promo_codes
+              (event_id, code, type, value, max_redemptions, per_document_limit, valid_from, valid_until, min_total_cents,
+               applies_to, active, allowed_doc_number, note, batch)
+            values
+              (${cfg.eventId}, ${`${prefix}-${shortId(6)}`}, ${f.type}, ${f.value}, 1, 1, ${f.valid_from},
+               ${f.valid_until}, ${f.min_total_cents}, ${tx.json(f.applies_to)}, true, ${doc}, ${f.note}, ${batch})
+            on conflict (event_id, lower(code)) do nothing
+            returning code, allowed_doc_number`;
+          if (row) { created.push(row); break; }
+        }
+      }
+      return { created, skipped: [...skip] };
+    });
+    return c.json({ batch, count: result.created.length, codes: result.created, skipped: result.skipped }, 201);
+  });
+
+  // Borra todas las inscripciones de prueba y lo que dependía de ellas; devuelve a los códigos sus usos.
+  app.delete('/admin/test-data', async (c) => {
+    await requireAdmin(c);
+    const out = await sql.begin(async (tx: any) => {
+      const regs = await tx`select id, participant_id from registrations where event_id = ${cfg.eventId} and is_test`;
+      if (!regs.length) return { registrations: 0, participants: 0 };
+      const ids = regs.map((r: any) => r.id);
+      const used = await tx`select promo_code_id, over_limit from promo_redemptions where registration_id = any(${ids}::uuid[])`;
+      for (const u of used) {
+        if (u.over_limit) await tx`update promo_codes set overage_count = greatest(overage_count - 1, 0) where id = ${u.promo_code_id}`;
+        else await tx`update promo_codes set redeemed_count = greatest(redeemed_count - 1, 0) where id = ${u.promo_code_id}`;
+      }
+      await tx`delete from promo_redemptions where registration_id = any(${ids}::uuid[])`;
+      await tx`delete from payment_attempts where registration_id = any(${ids}::uuid[])`;
+      await tx`delete from audit_log where registration_id = any(${ids}::uuid[])`;
+      await tx`delete from registrations where id = any(${ids}::uuid[])`;
+      const pids = [...new Set(regs.map((r: any) => r.participant_id))];
+      const orphans = await tx`
+        select p.id from participants p
+        where p.id = any(${pids}::uuid[]) and not exists (select 1 from registrations r where r.participant_id = p.id)`;
+      const oids = orphans.map((r: any) => r.id);
+      if (oids.length) {
+        await tx`delete from recovery_codes where participant_id = any(${oids}::uuid[])`;
+        await tx`delete from participants where id = any(${oids}::uuid[])`;
+      }
+      return { registrations: ids.length, participants: oids.length };
+    });
+    return c.json(out);
   });
 
   return app;

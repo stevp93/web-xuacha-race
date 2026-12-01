@@ -1,6 +1,7 @@
 // Única vía por la que cambia el estado de un pago. La usan el webhook de Wompi
-// (evento con firma válida) y la conciliación (consulta servidor a servidor a Wompi).
-// Debe ejecutarse dentro de una transacción de base de datos.
+// (evento con firma válida), la conciliación (consulta servidor a servidor a Wompi),
+// el registro manual de un pago por QR o transferencia desde el panel (con su comprobante)
+// y el pago simulado del modo prueba. Debe ejecutarse dentro de una transacción de base de datos.
 
 import { balanceSchedule, cancelPending, enqueue, templates } from './messages.ts';
 import { getEvent, mintLinkToken } from './db.ts';
@@ -13,7 +14,7 @@ export type TxUpdate = {
   amountInCents: number;
   currency: string;
   methodType?: string | null;
-  source: 'webhook' | 'reconcile';
+  source: 'webhook' | 'reconcile' | 'manual' | 'simulated';
 };
 
 export const FINAL = new Set(['APPROVED', 'DECLINED', 'VOIDED', 'ERROR']);
@@ -110,16 +111,20 @@ export async function applyTransactionUpdate(
 
   await cancelPending(tx, reg.id, ['draft_']);
 
+  // Fin de inscripciones con jersey: quien termina de pagar después conserva el cupo, sin jersey.
+  const jerseyBy: Date | null = event.jersey_deadline_at ? new Date(event.jersey_deadline_at) : null;
+
   if (pending === 0) {
+    const jersey = !jerseyBy || ctx.now.getTime() <= jerseyBy.getTime();
     await tx`
       update registrations
       set status = 'paid', paid_at = ${ctx.now}, reserved_at = coalesce(reserved_at, ${ctx.now}),
-          token_expires_at = ${tokenExpiry}, updated_at = ${ctx.now}
+          token_expires_at = ${tokenExpiry}, jersey_included = ${jersey}, updated_at = ${ctx.now}
       where id = ${reg.id}`;
     await cancelPending(tx, reg.id, ['balance_']);
     await enqueue(tx, {
       registrationId: reg.id, to: person.whatsapp_e164, template: 'paid_full',
-      body: templates.paid_full(mctx, reg.total_cents), scheduledAt: ctx.now, dedupeKey: `paid:${reg.id}`,
+      body: templates.paid_full(mctx, reg.total_cents, jerseyBy ? jersey : null), scheduledAt: ctx.now, dedupeKey: `paid:${reg.id}`,
     });
     await audit(tx, reg.id, 'registration_paid', { source: u.source, reference: u.reference });
     return 'paid';
@@ -132,18 +137,20 @@ export async function applyTransactionUpdate(
   const [next] = await tx`
     select * from installments where registration_id = ${reg.id} and status = 'pending' order by seq limit 1`;
   const due: Date = next.due_at ?? addDays(ctx.now, 7);
+  const jerseyOpen = jerseyBy && jerseyBy.getTime() > ctx.now.getTime() && jerseyBy.getTime() < due.getTime() ? jerseyBy : null;
   await enqueue(tx, {
     registrationId: reg.id, to: person.whatsapp_e164, template: 'reserved',
-    body: templates.reserved(mctx, inst.amount_cents, next.amount_cents, due),
+    body: templates.reserved(mctx, inst.amount_cents, next.amount_cents, due, jerseyOpen),
     scheduledAt: ctx.now, dedupeKey: `reserved:${reg.id}`,
   });
-  for (const r of balanceSchedule(ctx.now, due)) {
-    const body = r.daysLeft < 0
-      ? templates.balance_overdue(mctx, next.amount_cents, addHours(due, event.grace_hours))
-      : templates.balance_reminder(mctx, next.amount_cents, due, r.daysLeft);
+  for (const r of balanceSchedule(ctx.now, due, jerseyBy)) {
+    const body = r.kind === 'overdue' ? templates.balance_overdue(mctx, next.amount_cents, addHours(due, event.grace_hours))
+      : r.kind === 'jersey_closed' ? templates.balance_jersey_closed(mctx, next.amount_cents, due)
+      : r.kind === 'jersey' ? templates.balance_reminder(mctx, next.amount_cents, jerseyBy!, r.daysLeft, 'jersey')
+      : templates.balance_reminder(mctx, next.amount_cents, due, r.daysLeft, r.kind === 'final' ? 'final' : 'plain');
     await enqueue(tx, {
       registrationId: reg.id, to: person.whatsapp_e164,
-      template: r.daysLeft < 0 ? 'balance_overdue' : 'balance_reminder',
+      template: r.kind === 'overdue' ? 'balance_overdue' : r.kind === 'jersey_closed' ? 'balance_jersey_closed' : 'balance_reminder',
       body, scheduledAt: r.at, dedupeKey: `balance:${reg.id}:${r.key}`,
     });
   }

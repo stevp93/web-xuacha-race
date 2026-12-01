@@ -72,6 +72,8 @@ h1, h2, .brand, .steps b, .btn, .plate, .tag {
     padding: clamp(20px, 4vw, 48px) clamp(16px, 4vw, 40px) 48px;
     display: grid; gap: 32px;
     grid-template-columns: minmax(0, 1fr);
+    /* Las filas miden lo que su contenido: el espacio sobrante queda abajo y no entre el dorsal y el formulario. */
+    align-content: start;
 }
 
 @media (min-width: 900px) {
@@ -315,3 +317,22 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--da
 .foot-legal { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; margin-top: 10px; font-size: 12px; }
 .foot-legal a { color: var(--mute) !important; text-decoration: none; padding: 6px 0; }
 .foot-legal a:hover { color: var(--lime) !important; }
+
+/* ---------- jersey y avisos ---------- */
+.note { margin: 0 0 20px; padding: 12px 14px; font-size: 14px; line-height: 1.5; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--lime); border-radius: var(--radius); }
+.note.warn { border-left-color: var(--orange); }
+#view-pago .note { margin-top: -8px; }
+
+/* ---------- modo prueba ---------- */
+.testmode { grid-column: 1 / -1; order: -2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 -12px; padding: 10px 14px; border: 1px dashed var(--orange); border-radius: var(--radius); background: rgba(255, 87, 34, .08); }
+.testmode p { flex: 1 1 260px; margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink); }
+.testmode strong { color: #ffb39f; }
+.testmode .link { margin: 0; font-size: 13px; }
+
+dialog.simpay { width: min(92vw, 400px); max-width: 100%; padding: 22px 22px 18px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+dialog.simpay::backdrop { background: rgba(0, 0, 0, .72); }
+.simpay h2 { margin: 10px 0 4px; }
+.simpay .ticket { margin: 16px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); }
+.simpay .ticket dd { white-space: normal; overflow-wrap: anywhere; text-align: right; }
+.simpay-actions { display: grid; gap: 10px; }
+.simpay-actions .btn { margin: 0; }

@@ -31,29 +31,34 @@ backend/
 ../inscripcion.html, ../resultado.html, ../admin.html, ../assets/   formulario web y panel
 ```
 
-## Estado del despliegue (16 de noviembre de 2026)
+## Estado del despliegue (1 de diciembre de 2026)
 
 Proyecto de Supabase **Pasarela pagos Xuacha Race 2027** (`bxtmachwamcfugodthef`):
 
-- Base de datos: las tres migraciones aplicadas y el evento `xr2027` creado con `registration_open = false`.
-- Función `api` desplegada: `https://bxtmachwamcfugodthef.supabase.co/functions/v1/api`
+- Base de datos: las seis migraciones aplicadas y el evento `xr2027` con `registration_open = false`.
+- Función `api` (versión 6): `https://bxtmachwamcfugodthef.supabase.co/functions/v1/api`
 - `GET /api/health` devuelve `build`, la huella del código en ejecución. La versión probada es
-  `7fa9370e36885299`; para calcular la huella local: `npm run bundle` y arrancar el resultado con Deno.
+  `72a9f64d7206a89f`; para calcular la huella local: `npm run bundle` y arrancar el resultado con
+  Deno (o con Node y un `Deno` simulado que solo exponga `env` y `serve`).
 
 Falta, en este orden:
 
-1. **Secretos** (Supabase → Edge Functions → Secrets): `ADMIN_API_KEY` e `INTERNAL_API_KEY`
-   (generarlas con `openssl rand -hex 32`), y las cuatro llaves de Wompi cuando exista la cuenta.
-   Sin ellas la API arranca, pero el panel, n8n y el pago quedan deshabilitados; `/api/health` indica
-   qué falta (`admin_configured`, `internal_configured`, `gateway_configured`).
-2. **Evento**: corregir fecha, precio y fechas del plan en cuotas, y abrir inscripciones:
+1. **Secretos** (Supabase → Edge Functions → Secrets): `ADMIN_API_KEY` y `TEST_MODE_KEY` (panel y
+   modo prueba), `INTERNAL_API_KEY` (n8n y cron) y las llaves de la pasarela cuando exista la cuenta.
+   Generarlas con `openssl rand -hex 32`. Sin ellas la API arranca, pero el panel, el modo prueba,
+   n8n y el pago quedan deshabilitados; `/api/health` indica qué falta (`admin_configured`,
+   `test_mode_configured`, `internal_configured`, `gateway_configured`).
+2. **Evento**: valor, fechas del plan en cuotas y cierre del jersey (`jersey_deadline_at`); borrar
+   los datos de prueba desde el panel y abrir inscripciones:
    `update events set registration_open = true where id = 'xr2027';`
-3. **Sitio**: publicar `inscripcion.html`, `resultado.html`, `admin.html` y `assets/` (git push).
 
 ## 1. Configurar el evento
 
 Editar `supabase/seed.sql`: fecha, `base_cents` (precio en centavos), `reserve_pct`,
 `balance_due_at`, `split_closes_at` y el catálogo de distancias y categorías.
+`jersey_deadline_at` es el cierre de inscripciones con jersey: quien completa el pago después
+conserva el cupo sin jersey (`registrations.jersey_included`). Sin esa fecha, todas las
+inscripciones pagadas incluyen jersey. Las tallas permitidas están en `JERSEY_SIZES` (`_shared/app.ts`).
 Los valores incluidos son provisionales (precio y categorías de 2026).
 `registration_open` queda en `false` hasta que se cambie a `true`.
 
@@ -155,13 +160,33 @@ código lo actualiza; `"active": false` lo apaga.
 
 `admin.html` (pide la `ADMIN_API_KEY`; la guarda solo en la pestaña abierta):
 
-- **Resumen**: recaudado, saldos por cobrar, inscripciones por estado y cupos por distancia.
-- **Códigos**: lotes de códigos de un solo uso, códigos atados a un documento, CSV, QR por
-  código (PNG) y hoja de QR para imprimir. El QR abre `inscripcion.html?codigo=XXXX` y el
+- **Resumen**: recaudado, saldos por cobrar, inscripciones por estado, cupos por distancia y
+  pagadas con y sin jersey.
+- **Inscripciones**: listado con búsqueda, filtro por estado, conteo de tallas y CSV. Al abrir una
+  inscripción se ve su trazabilidad: datos, autorizaciones (fecha y versión), cuotas, pagos e
+  intentos, mensajes de WhatsApp e historial. Desde ahí se **registra un pago recibido por QR,
+  transferencia o efectivo** con el número del comprobante (valor exacto de la cuota pendiente;
+  un comprobante no se puede usar dos veces).
+- **Datos de prueba**: el interruptor muestra solo las inscripciones de prueba en todas las
+  pestañas; «Borrar datos de prueba» las elimina con sus pagos, mensajes e historial.
+- **Códigos**: lotes de códigos de un solo uso, códigos atados a un documento, **códigos
+  personales desde una lista de documentos** (pegada o en CSV/TXT, uno por documento), CSV con el
+  enlace de cada código, QR por código (PNG) y hoja de QR para imprimir. El QR abre `inscripcion.html?codigo=XXXX` y el
   formulario aplica el código solo.
-- **Pagos**: libro de pagos aprobados con CSV, para cruzar por referencia con el reporte de Wompi.
+- **Pagos**: libro de pagos aprobados con CSV, para cruzar por referencia con el reporte de la
+  pasarela, y los pagos registrados a mano por comprobante con el extracto del banco.
 - **Control**: inscripciones cuyo estado no cuadra con lo cobrado, casos para revisión manual
   (pago duplicado, monto distinto, anulaciones) y reservas retenidas de inscripciones vencidas.
+
+### Modo prueba
+
+Con el secreto `TEST_MODE_KEY` (24 caracteres o más) configurado, abrir
+`https://www.xuacharace.com/inscripcion.html#prueba=LLAVE` permite inscribirse aunque las
+inscripciones estén cerradas. La llave se guarda solo en la pestaña y viaja en el encabezado
+`X-Test-Key`. Esas inscripciones quedan con `is_test = true`, pagan con una pasarela simulada
+(aprobar o rechazar, `POST /registrations/me/simulate`), sus mensajes se programan igual que los
+reales y no cuentan en los totales. Antes de abrir inscripciones se borran desde el panel
+(`DELETE /admin/test-data`). Una llave errada responde 401 y cuenta para el límite de intentos.
 
 Un código de un solo uso se consume cuando se aprueba el primer pago. Mientras está aplicado
 en una inscripción sin pagar aparece como "Aplicado sin pagar". Los códigos personales solo
@@ -176,7 +201,8 @@ TEST_DATABASE_URL=postgres://usuario@localhost:5432/postgres npm test
 
 Crean una base temporal y la eliminan. Cubren firma alterada, idempotencia, monto
 distinto, cuotas, recordatorios, códigos, recuperación, conciliación y vencimientos, y las
-regresiones de la auditoría de seguridad (37 pruebas).
+regresiones de la auditoría de seguridad, el modo prueba, la trazabilidad, los pagos registrados
+a mano, la lista de documentos y la regla del jersey (57 pruebas).
 
 ### De extremo a extremo (navegador)
 
@@ -190,8 +216,9 @@ Levanta una base limpia, la API con y sin pasarela, un simulador de Wompi
 el sitio; recorre con Chromium el sitio público, la inscripción completa (pago total, reserva y
 saldo, rechazo, pago pendiente, retomar por enlace y por código, empezar de nuevo, otra persona
 en el mismo dispositivo), el panel (códigos, QR, CSV, libro, control) y casos de ataque (HTML y
-fórmulas en el nombre, webhooks alterados, códigos agotados o apagados). 21 pruebas; las
-capturas quedan en `tests/e2e/shots/`.
+fórmulas en el nombre, webhooks alterados, códigos agotados o apagados), el modo prueba con la
+pasarela simulada, el detalle de una inscripción con un pago registrado a mano y los códigos
+desde una lista. 30 pruebas; las capturas quedan en `tests/e2e/shots/`.
 
 ## Rutas
 
@@ -201,11 +228,18 @@ capturas quedan en `tests/e2e/shots/`.
 | `POST /registrations` | pública; 30 por hora por IP y 5 por día por número de WhatsApp |
 | `GET`/`PATCH /registrations/me`, `PUT /registrations/me/plan` | token de inscripción |
 | `POST /registrations/me/checkout`, `POST /registrations/me/sync`, `POST /promo/validate` | token de inscripción |
+| `POST /registrations/me/simulate` | token de una inscripción de prueba y `X-Test-Key` |
 | `POST /recovery/request`, `POST /recovery/verify` | pública, con límite por IP |
 | `POST /webhooks/wompi` | firma SHA-256 del evento |
 | `GET /internal/outbox/due`, `POST /internal/outbox/:id/ack`, `POST /internal/cron` | `INTERNAL_API_KEY` |
 | `POST /admin/promo-codes`, `POST /admin/promo-codes/batch`, `GET /admin/promo-codes` | `ADMIN_API_KEY` |
-| `GET /admin/summary`, `GET /admin/ledger`, `GET /admin/control` | `ADMIN_API_KEY` |
+| `POST /admin/promo-codes/personal` (lista de documentos) | `ADMIN_API_KEY` |
+| `GET /admin/summary`, `GET /admin/ledger`, `GET /admin/control` (con `?test=1`, solo pruebas) | `ADMIN_API_KEY` |
+| `GET /admin/registrations`, `GET /admin/registrations/:ref`, `POST /admin/registrations/:ref/payments` | `ADMIN_API_KEY` |
+| `DELETE /admin/test-data` | `ADMIN_API_KEY` |
+
+`GET /event`, `POST /registrations` y `POST /registrations/me/checkout` aceptan además el
+encabezado `X-Test-Key` del modo prueba.
 
 ## Seguridad
 
@@ -247,6 +281,16 @@ Auditoría y pruebas de extremo a extremo del 20 de noviembre de 2026 (detalle e
   franja (lunes a viernes 8:00–18:00, sábados 8:00–14:00, sin domingos ni festivos) y uno al día
   por número; las confirmaciones de pago y los códigos (`TRANSACTIONAL_TEMPLATES`) salen siempre.
   Festivos en `colombianHolidays()` de `_shared/util.ts`.
+
+### Devoluciones, jersey y patrocinadores (1 de diciembre de 2026)
+
+- Los términos (versión `2026-12-01`) dicen que no hay devoluciones por desistimiento,
+  inasistencia o por no completar el pago, sin limitar el retracto, la reversión ni los demás
+  derechos irrenunciables. La reserva no se devuelve si el saldo no se paga a tiempo.
+- El jersey se incluye solo si el pago se completa antes de `jersey_deadline_at`; la talla no se
+  puede cambiar después (`409 JERSEY_CLOSED`).
+- La política de datos dice expresamente que teléfonos, WhatsApp y correos nunca se entregan a
+  patrocinadores.
 
 ## Pendiente de validar con cuentas reales
 

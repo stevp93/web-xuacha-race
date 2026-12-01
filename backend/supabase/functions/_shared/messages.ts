@@ -11,18 +11,36 @@ export const first = (fullName: string) => fullName.trim().split(/\s+/)[0].slice
 export const templates = {
   draft_reminder: (c: Ctx) =>
     `Hola ${first(c.name)}, tu inscripción a *${c.eventName}* quedó a medias.\n\nRetómala donde la dejaste:\n${c.link}`,
-  reserved: (c: Ctx, paid: number, balance: number, due: Date) =>
-    `¡Listo, ${first(c.name)}! Recibimos tu reserva de *${formatCop(paid)}* para *${c.eventName}*.\n\nSaldo: *${formatCop(balance)}*\nFecha límite: *${formatDateBogota(due)}*\n\nPuedes pagarlo cuando quieras aquí:\n${c.link}`,
-  balance_reminder: (c: Ctx, balance: number, due: Date, daysLeft: number) =>
-    `Hola ${first(c.name)}, ${daysLeft === 0 ? '*hoy vence*' : daysLeft === 1 ? '*mañana vence*' : `faltan *${daysLeft} días* para`} el saldo de tu inscripción a *${c.eventName}*.\n\nSaldo: *${formatCop(balance)}*\nFecha límite: *${formatDateBogota(due)}*\n\nPágalo aquí:\n${c.link}`,
+  // jerseyBy: fin de inscripciones con jersey (si aplica). El saldo se puede pagar hasta `due`, ya sin jersey.
+  reserved: (c: Ctx, paid: number, balance: number, due: Date, jerseyBy: Date | null = null) =>
+    `¡Listo, ${first(c.name)}! Recibimos tu reserva de *${formatCop(paid)}* para *${c.eventName}*.\n\nSaldo: *${formatCop(balance)}*\n` +
+    (jerseyBy
+      ? `Para recibir tu jersey, págalo a más tardar el *${formatDateBogota(jerseyBy)}*.\nÚltimo plazo, ya sin jersey: *${formatDateBogota(due)}*`
+      : `Fecha límite: *${formatDateBogota(due)}*`) +
+    `\n\nPuedes pagarlo cuando quieras aquí:\n${c.link}`,
+  // phase: 'jersey' antes del cierre del jersey (due = ese cierre), 'final' después de él, 'plain' sin jersey de por medio.
+  balance_reminder: (c: Ctx, balance: number, due: Date, daysLeft: number, phase: 'jersey' | 'final' | 'plain' = 'plain') => {
+    if (phase === 'jersey') {
+      const lead = daysLeft === 0 ? '*hoy* es el último día' : daysLeft === 1 ? '*mañana* es el último día' : `te quedan *${daysLeft} días*`;
+      return `Hola ${first(c.name)}, ${lead} para pagar el saldo de tu inscripción a *${c.eventName}* con jersey incluido.\n\nSaldo: *${formatCop(balance)}*\nCon jersey hasta: *${formatDateBogota(due)}*\n\nPágalo aquí:\n${c.link}`;
+    }
+    const when = daysLeft === 0 ? '*hoy vence*' : daysLeft === 1 ? '*mañana vence*' : `faltan *${daysLeft} días* para`;
+    return `Hola ${first(c.name)}, ${when} el saldo de tu inscripción a *${c.eventName}*.` +
+      (phase === 'final' ? ' Ya no incluye jersey, pero conservas tu cupo si lo pagas a tiempo.' : '') +
+      `\n\nSaldo: *${formatCop(balance)}*\nFecha límite: *${formatDateBogota(due)}*\n\nPágalo aquí:\n${c.link}`;
+  },
+  balance_jersey_closed: (c: Ctx, balance: number, due: Date) =>
+    `Hola ${first(c.name)}, cerró el plazo para pagar el saldo con jersey incluido. Tu cupo sigue reservado: puedes pagar el saldo de *${formatCop(balance)}* hasta el *${formatDateBogota(due)}*, ya sin jersey.\n\nPágalo aquí:\n${c.link}`,
   balance_overdue: (c: Ctx, balance: number, graceEnd: Date) =>
     `Hola ${first(c.name)}, el saldo de *${formatCop(balance)}* de tu inscripción a *${c.eventName}* está vencido.\n\nTu cupo se libera el *${formatDateBogota(graceEnd)}* si no registramos el pago:\n${c.link}`,
-  paid_full: (c: Ctx, total: number) =>
-    `¡Inscripción confirmada, ${first(c.name)}! Recibimos el pago completo de *${formatCop(total)}* para *${c.eventName}*.\n\nTu comprobante y tus datos están aquí:\n${c.link}`,
+  paid_full: (c: Ctx, total: number, jersey: boolean | null = null) =>
+    `¡Inscripción confirmada, ${first(c.name)}! Recibimos el pago completo de *${formatCop(total)}* para *${c.eventName}*.` +
+    (jersey === false ? '\n\nTu inscripción no incluye jersey: el pago se completó después del cierre del jersey.' : '') +
+    `\n\nTu comprobante y tus datos están aquí:\n${c.link}`,
   payment_failed: (c: Ctx) =>
     `Hola ${first(c.name)}, tu pago para *${c.eventName}* no fue aprobado. No se hizo ningún cobro.\n\nPuedes intentarlo de nuevo aquí:\n${c.link}`,
   reservation_expired: (c: Ctx) =>
-    `Hola ${first(c.name)}, el plazo para pagar el saldo de tu inscripción a *${c.eventName}* terminó y el cupo fue liberado. Si necesitas ayuda, responde este mensaje.`,
+    `Hola ${first(c.name)}, el plazo para pagar el saldo de tu inscripción a *${c.eventName}* terminó y el cupo fue liberado. Según los términos de inscripción, el valor pagado no es reembolsable. Si necesitas ayuda, responde este mensaje.`,
   otp: (code: string, eventName: string) =>
     `Tu código para retomar la inscripción a *${eventName}* es *${code}*. Vence en 10 minutos. Si no lo pediste, ignora este mensaje.`,
 };
@@ -60,20 +78,39 @@ export const TRANSACTIONAL_TEMPLATES = ['otp', 'reserved', 'paid_full', 'payment
 
 const DAY_MS = 86_400_000;
 
+export type Reminder = { key: string; at: Date; daysLeft: number; kind: 'jersey' | 'jersey_closed' | 'final' | 'plain' | 'overdue' };
+
 /**
- * Recordatorios del saldo: 7, 3 y 1 día antes, el día del vencimiento y 24 h después. Cumplen la
- * franja de la Ley 2300 de 2023 y llegan como máximo uno por día: un aviso previo que cae en domingo
- * o festivo se adelanta al día permitido anterior (nunca después del vencimiento) y, si dos quedan el
- * mismo día, se conserva el más cercano al vencimiento con los días restantes ya recalculados.
+ * Recordatorios del saldo, en la franja de la Ley 2300 de 2023 y como máximo uno por día. Un aviso
+ * previo que cae en domingo o festivo se adelanta al día permitido anterior (nunca después del plazo).
+ *
+ * Sin cierre de jersey (o si ya pasó): 7, 3 y 1 día antes del vencimiento, el mismo día y 24 h después.
+ * Con cierre de jersey futuro: 7, 3 y 1 día antes del cierre y ese día (para incluir el jersey), un aviso
+ * de que el jersey cerró, 3 y 1 día antes del vencimiento final y ese día (ya sin jersey), y 24 h después.
+ * Si dos caen el mismo día, queda el más tardío, con los días restantes ya recalculados.
  */
-export function balanceSchedule(now: Date, due: Date): { key: string; at: Date; daysLeft: number }[] {
-  const dueDay = Date.parse(bogotaDayKey(due));
-  const plan: { key: string; at: Date; daysLeft: number }[] = [7, 3, 1, 0].map((n) => {
-    const at = contactDayOnOrBefore(addDays(due, -n), 9);
-    return { key: `d${n}`, at, daysLeft: Math.round((dueDay - Date.parse(bogotaDayKey(at))) / DAY_MS) };
-  });
-  plan.push({ key: 'overdue', at: nextContactSlot(addHours(due, 24)), daysLeft: -1 });
-  const byDay = new Map<string, { key: string; at: Date; daysLeft: number }>();
-  for (const p of plan) byDay.set(bogotaDayKey(p.at), p);
+export function balanceSchedule(now: Date, due: Date, jerseyBy: Date | null = null): Reminder[] {
+  const daysTo = (at: Date, target: Date) => Math.round((Date.parse(bogotaDayKey(target)) - Date.parse(bogotaDayKey(at))) / DAY_MS);
+  const before = (target: Date, n: number) => contactDayOnOrBefore(addDays(target, -n), 9);
+  const items: Reminder[] = [];
+  const jersey = jerseyBy && jerseyBy.getTime() > now.getTime() && jerseyBy.getTime() < due.getTime() ? jerseyBy : null;
+  if (jersey) {
+    for (const n of [7, 3, 1, 0]) {
+      const at = before(jersey, n);
+      items.push({ key: `j${n}`, at, daysLeft: daysTo(at, jersey), kind: 'jersey' });
+    }
+    const closed = nextContactSlot(addHours(jersey, 1));
+    items.push({ key: 'jclosed', at: closed, daysLeft: daysTo(closed, due), kind: 'jersey_closed' });
+  }
+  const finalKind = jerseyBy && jerseyBy.getTime() < due.getTime() ? 'final' : 'plain';
+  for (const n of finalKind === 'final' ? [3, 1, 0] : [7, 3, 1, 0]) {
+    const at = before(due, n);
+    if (finalKind === 'final' && at.getTime() <= jerseyBy!.getTime()) continue;
+    items.push({ key: `d${n}`, at, daysLeft: daysTo(at, due), kind: finalKind });
+  }
+  items.push({ key: 'overdue', at: nextContactSlot(addHours(due, 24)), daysLeft: -1, kind: 'overdue' });
+  items.sort((a, b) => a.at.getTime() - b.at.getTime());
+  const byDay = new Map<string, Reminder>();
+  for (const p of items) byDay.set(bogotaDayKey(p.at), p);
   return [...byDay.values()].filter((p) => p.at.getTime() > now.getTime());
 }

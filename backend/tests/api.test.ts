@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import postgres from 'postgres';
-import { createApp, type AppConfig } from '../supabase/functions/_shared/app.ts';
+import { createApp, POLICY_VERSION, TERMS_VERSION, type AppConfig } from '../supabase/functions/_shared/app.ts';
 import { balanceSchedule } from '../supabase/functions/_shared/messages.ts';
 import {
   bogotaDayKey, colombianHolidays, contactDayOnOrBefore, inContactWindow, nextContactSlot, sha256Hex,
@@ -26,7 +26,7 @@ const cfg: AppConfig = {
     integritySecret: 'test_integrity_SECRET', eventsSecret: 'test_events_SECRET',
     apiBase: 'https://sandbox.wompi.co/v1',
   },
-  internalApiKey: 'internal-key', adminApiKey: 'admin-key',
+  internalApiKey: 'internal-key', adminApiKey: 'admin-key', testModeKey: 'test-mode-key-0123456789abcdef',
 };
 
 let admin: any, sql: any, app: any;
@@ -57,6 +57,7 @@ before(async () => {
   await sql.unsafe(readFileSync(root + 'supabase/migrations/20261116000200_indexes.sql', 'utf8'));
   await sql.unsafe(readFileSync(root + 'supabase/migrations/20261120000000_revoke_public_roles.sql', 'utf8'));
   await sql.unsafe(readFileSync(root + 'supabase/migrations/20261120010000_legal_consents.sql', 'utf8'));
+  await sql.unsafe(readFileSync(root + 'supabase/migrations/20261201000000_test_mode_jersey.sql', 'utf8'));
   await sql.unsafe(readFileSync(root + 'supabase/seed.sql', 'utf8'));
   await sql`update events set registration_open = true`;
   app = createApp({ sql, cfg, now: () => clock, fetchImpl });
@@ -815,7 +816,7 @@ test('autorización de datos: se guarda fecha y versión de la política', async
   const r = await newRegistration();
   const [p] = await sql`select consent_at, consent_version from participants where doc_number = ${r.doc}`;
   assert.ok(p.consent_at);
-  assert.equal(p.consent_version, '2026-11-20');
+  assert.equal(p.consent_version, POLICY_VERSION);
 });
 
 test('términos y condiciones: se aceptan antes del primer pago y quedan registrados', async () => {
@@ -829,7 +830,7 @@ test('términos y condiciones: se aceptan antes del primer pago y quedan registr
   const v = (await me(reg.token)).json;
   assert.equal(v.terms_accepted, true);
   const [row] = await sql`select terms_accepted_at, terms_version from registrations where id = ${v.id}`;
-  assert.equal(row.terms_version, '2026-11-20');
+  assert.equal(row.terms_version, TERMS_VERSION);
   // Pagada la reserva, el saldo no vuelve a pedir la aceptación.
   await wompiEvent(ok.json.reference, 5500000);
   assert.equal((await checkout(reg.token, {})).status, 201);
@@ -872,4 +873,239 @@ test('contacto de emergencia: el teléfono debe ser un número', async () => {
   const reg = await newRegistration();
   const r = await call('PATCH', '/registrations/me', { token: reg.token, body: { form_data: { emergency_phone: '1 OR 1=1' } } });
   assert.equal(r.status, 422);
+});
+
+// ---------- modo prueba, trazabilidad, pagos registrados a mano y jersey ----------
+
+const TEST_KEY = { 'x-test-key': 'test-mode-key-0123456789abcdef' };
+const ADMIN = { authorization: 'Bearer admin-key' };
+async function closed<T>(fn: () => Promise<T>): Promise<T> {
+  await sql`update events set registration_open = false`;
+  try { return await fn(); } finally { await sql`update events set registration_open = true`; }
+}
+async function testRegistration(extra: any = {}) {
+  const doc = String(++docSeq);
+  const r = await call('POST', '/registrations', {
+    headers: TEST_KEY,
+    body: { full_name: 'Prueba Panel', doc_type: 'CC', doc_number: doc, email: `p${doc}@ejemplo.com`, whatsapp: '301' + doc.slice(-7), consent: true, ...extra },
+  });
+  return { ...r, doc, token: r.json?.resume_token as string };
+}
+
+test('precio: con inscripciones cerradas el evento no publica el valor', async () => {
+  await closed(async () => {
+    const pub = await call('GET', '/event');
+    assert.equal(pub.json.base_cents, null);
+    assert.equal(pub.json.reserve_cents, null);
+    assert.equal(pub.json.test_mode, false);
+    const tst = await call('GET', '/event', { headers: TEST_KEY });
+    assert.equal(tst.json.base_cents, 11000000);
+    assert.equal(tst.json.test_mode, true);
+    const bad = await call('GET', '/event', { headers: { 'x-test-key': 'otra-llave-cualquiera-de-24-caracteres' } });
+    assert.equal(bad.status, 401);
+  });
+  assert.equal((await call('GET', '/event')).json.base_cents, 11000000, 'abiertas: se publica');
+});
+
+test('modo prueba: inscribe con inscripciones cerradas, paga simulado y queda fuera de los totales reales', async () => {
+  await closed(async () => {
+    assert.equal((await newRegistration()).status, 409, 'sin llave sigue cerrado');
+    const reg = await testRegistration();
+    assert.equal(reg.status, 201, JSON.stringify(reg.json));
+    assert.equal(reg.json.registration.is_test, true);
+    await call('PATCH', '/registrations/me', { token: reg.token, body: { distance: '25K', category: 'Femenino' } });
+    await call('PUT', '/registrations/me/plan', { token: reg.token, body: { plan: 'split' } });
+    const noKey = await call('POST', '/registrations/me/checkout', { token: reg.token, body: { accept_terms: true } });
+    assert.equal(noKey.status, 403);
+    const co = await call('POST', '/registrations/me/checkout', { token: reg.token, body: { accept_terms: true }, headers: TEST_KEY });
+    assert.equal(co.status, 201, JSON.stringify(co.json));
+    assert.equal(co.json.simulated, true);
+    assert.equal(co.json.checkout_url, null);
+    const sim = await call('POST', '/registrations/me/simulate', { token: reg.token, body: { reference: co.json.reference, status: 'APPROVED' }, headers: TEST_KEY });
+    assert.equal(sim.status, 200, JSON.stringify(sim.json));
+    assert.equal(sim.json.result, 'reserved');
+    // Una inscripción real nunca acepta pagos simulados.
+    const real = await sql`select short_id from registrations where not is_test limit 1`;
+    assert.ok(real.length);
+    const list = await call('GET', '/admin/registrations?test=1', { headers: ADMIN });
+    assert.ok(list.json.registrations.some((r: any) => r.doc_number === reg.doc && r.status === 'reserved'));
+    const realList = await call('GET', '/admin/registrations', { headers: ADMIN });
+    assert.ok(!realList.json.registrations.some((r: any) => r.doc_number === reg.doc), 'no aparece entre las reales');
+    const sumTest = await call('GET', '/admin/summary?test=1', { headers: ADMIN });
+    assert.ok(sumTest.json.collected_cents >= 5500000);
+    const ledgerReal = await call('GET', '/admin/ledger', { headers: ADMIN });
+    assert.ok(!ledgerReal.json.payments.some((p: any) => p.doc_number === reg.doc));
+  });
+});
+
+test('modo prueba: no toca documentos con una inscripción real', async () => {
+  const realReg = await newRegistration();
+  const r = await call('POST', '/registrations', {
+    headers: TEST_KEY,
+    body: { full_name: 'Ana Prueba', doc_type: 'CC', doc_number: realReg.doc, email: 'otra@ejemplo.com', whatsapp: '3019990000', consent: true, replace_draft: true },
+  });
+  assert.equal(r.status, 409);
+  assert.equal(r.json.error.code, 'TEST_DOC_IN_USE');
+  const sim = await call('POST', '/registrations/me/simulate', { token: realReg.token, body: { reference: 'X', status: 'APPROVED' }, headers: TEST_KEY });
+  assert.equal(sim.status, 403);
+});
+
+test('trazabilidad: el detalle muestra autorizaciones, pagos, mensajes sin llaves y la bitácora', async () => {
+  const reg = await readyToPay('full');
+  const co = await checkout(reg.token);
+  await wompiEvent(co.json.reference, 11000000);
+  const { short_id } = (await me(reg.token)).json;
+  const d = await call('GET', `/admin/registrations/${short_id}`, { headers: ADMIN });
+  assert.equal(d.status, 200, JSON.stringify(d.json));
+  assert.equal(d.json.registration.status, 'paid');
+  assert.ok(d.json.participant.consent_at && d.json.participant.consent_version === POLICY_VERSION);
+  assert.equal(d.json.registration.terms_version, TERMS_VERSION);
+  assert.deepEqual(d.json.payments.map((p: any) => p.status), ['APPROVED']);
+  const actions = d.json.history.map((h: any) => h.action);
+  for (const a of ['registration_created', 'terms_accepted', 'registration_paid']) assert.ok(actions.includes(a), a);
+  assert.ok(d.json.messages.some((m: any) => m.template === 'paid_full'));
+  assert.ok(d.json.messages.every((m: any) => !/#t=rt_/.test(m.body)), 'sin llaves de acceso en el panel');
+  assert.equal((await call('GET', '/admin/registrations/NOEXISTE', { headers: ADMIN })).status, 404);
+  assert.equal((await call('GET', `/admin/registrations/${short_id}`)).status, 401);
+});
+
+test('pago registrado a mano (QR o transferencia): valor exacto, comprobante único y mismo flujo que la pasarela', async () => {
+  const reg = await readyToPay('split');
+  await checkout(reg.token); // acepta los términos
+  const { short_id } = (await me(reg.token)).json;
+  const url = `/admin/registrations/${short_id}/payments`;
+  const wrong = await call('POST', url, { headers: ADMIN, body: { method: 'QR', receipt: 'BRB-0001', amount_cents: 100 } });
+  assert.equal(wrong.status, 422);
+  assert.match(wrong.json.error.message, /exactamente \$55\.000/);
+  const ok = await call('POST', url, { headers: ADMIN, body: { method: 'QR', receipt: 'BRB-0001', amount_cents: 5500000, note: 'Nequi 9:41' } });
+  assert.equal(ok.status, 201, JSON.stringify(ok.json));
+  assert.equal(ok.json.result, 'reserved');
+  assert.match(ok.json.reference, /-C1-M\d$/);
+  const again = await call('POST', url, { headers: ADMIN, body: { method: 'QR', receipt: 'brb-0001', amount_cents: 5500000 } });
+  assert.equal(again.status, 409);
+  assert.equal(again.json.error.code, 'RECEIPT_USED');
+  const second = await call('POST', url, { headers: ADMIN, body: { method: 'TRANSFERENCIA', receipt: 'TRF-77', amount_cents: 5500000 } });
+  assert.equal(second.json.result, 'paid');
+  const ledger = await call('GET', '/admin/ledger', { headers: ADMIN });
+  const mine = ledger.json.payments.filter((p: any) => p.short_id === short_id);
+  assert.deepEqual(mine.map((p: any) => p.method_type).sort(), ['QR', 'TRANSFERENCIA']);
+  assert.equal((await call('GET', '/admin/control', { headers: ADMIN })).json.mismatches.filter((m: any) => m.short_id === short_id).length, 0);
+  const d = await call('GET', `/admin/registrations/${short_id}`, { headers: ADMIN });
+  assert.equal(d.json.history.filter((h: any) => h.action === 'manual_payment').length, 2);
+  assert.equal((await call('POST', url, { headers: ADMIN, body: { method: 'QR', receipt: 'X-1', amount_cents: 5500000 } })).status, 409, 'ya pagada');
+});
+
+test('códigos personales desde una lista de documentos: uno por documento, sin duplicar al recargar', async () => {
+  const body = { docs: ['1.012.345.678', '52 111 222', 'PA12345', '1012345678'], type: 'percent', value: 15, batch: 'CLUB-1', prefix: 'CL' };
+  const r = await call('POST', '/admin/promo-codes/personal', { headers: ADMIN, body });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  assert.equal(r.json.count, 3, 'puntos y espacios se limpian; el repetido cuenta una vez');
+  assert.ok(r.json.codes.every((c: any) => /^CL-[A-Z0-9]{6}$/.test(c.code)));
+  const again = await call('POST', '/admin/promo-codes/personal', { headers: ADMIN, body });
+  assert.equal(again.json.count, 0);
+  assert.equal(again.json.skipped.length, 3);
+  const bad = await call('POST', '/admin/promo-codes/personal', { headers: ADMIN, body: { ...body, docs: ['12'] } });
+  assert.equal(bad.status, 422);
+  const codes = (await call('GET', '/admin/promo-codes?batch=CLUB-1', { headers: ADMIN })).json.codes;
+  assert.equal(codes.length, 3);
+  assert.ok(codes.every((c: any) => c.max_redemptions === 1 && c.allowed_doc_number));
+});
+
+test('borrar datos de prueba: elimina solo las pruebas y devuelve los usos de los códigos', async () => {
+  await call('POST', '/admin/promo-codes', { headers: ADMIN, body: { code: 'PRUEBA50', type: 'percent', value: 50 } });
+  const t = await testRegistration();
+  await call('PATCH', '/registrations/me', { token: t.token, body: { distance: '40K', category: 'Open Masculino (18-29)', promo_code: 'PRUEBA50' } });
+  await call('PUT', '/registrations/me/plan', { token: t.token, body: { plan: 'full' } });
+  const co = await call('POST', '/registrations/me/checkout', { token: t.token, body: { accept_terms: true }, headers: TEST_KEY });
+  await call('POST', '/registrations/me/simulate', { token: t.token, body: { reference: co.json.reference, status: 'APPROVED' }, headers: TEST_KEY });
+  assert.equal((await sql`select redeemed_count from promo_codes where code = 'PRUEBA50'`)[0].redeemed_count, 1);
+  const realCount = (await sql`select count(*)::int as n from registrations where not is_test`)[0].n;
+  const del = await call('DELETE', '/admin/test-data', { headers: ADMIN });
+  assert.equal(del.status, 200, JSON.stringify(del.json));
+  assert.ok(del.json.registrations >= 1);
+  assert.equal((await sql`select count(*)::int as n from registrations where is_test`)[0].n, 0);
+  assert.equal((await sql`select count(*)::int as n from registrations where not is_test`)[0].n, realCount, 'las reales no se tocan');
+  assert.equal((await sql`select redeemed_count from promo_codes where code = 'PRUEBA50'`)[0].redeemed_count, 0);
+  assert.equal((await sql`select count(*)::int as n from participants where doc_number = ${t.doc}`)[0].n, 0);
+  assert.equal((await call('DELETE', '/admin/test-data')).status, 401);
+});
+
+test('recordatorios con cierre de jersey: dos etapas, uno por día y nunca un aviso sin jersey antes del cierre', () => {
+  const now = new Date('2027-02-01T15:00:00Z');
+  const jersey = new Date('2027-03-15T04:59:59Z'); // domingo 14 de marzo, 23:59
+  const due = new Date('2027-04-04T04:59:59Z');    // sábado 3 de abril, 23:59
+  const plan = balanceSchedule(now, due, jersey);
+  const keys = plan.map((p) => p.key);
+  for (const k of ['j7', 'j3', 'jclosed', 'd3', 'd1', 'd0', 'overdue']) assert.ok(keys.includes(k), k);
+  // El cierre cae en domingo: el último aviso del jersey sale el sábado y dice «mañana».
+  const lastJersey = plan.filter((p) => p.kind === 'jersey').at(-1)!;
+  assert.equal(bogotaDayKey(lastJersey.at), '2027-03-13');
+  assert.equal(lastJersey.daysLeft, 1);
+  assert.equal(new Set(plan.map((p) => bogotaDayKey(p.at))).size, plan.length);
+  for (const p of plan) {
+    assert.ok(inContactWindow(p.at), p.key);
+    if (p.kind === 'jersey') assert.ok(p.at <= jersey, p.key);
+    if (p.kind === 'final' || p.kind === 'jersey_closed') assert.ok(p.at > jersey, p.key);
+  }
+  // Reserva hecha después del cierre: sin etapa de jersey.
+  const late = balanceSchedule(new Date('2027-03-20T15:00:00Z'), due, jersey);
+  assert.ok(late.every((p) => !p.key.startsWith('j')));
+  assert.ok(late.filter((p) => p.kind !== 'overdue').every((p) => p.kind === 'final'));
+});
+
+test('jersey: incluido si el pago se completa antes del cierre; después, cupo sin jersey', async () => {
+  const saved = clock;
+  try {
+    clock = new Date('2027-01-12T15:00:00Z');
+    await sql`update events set jersey_deadline_at = '2027-03-15T04:59:59Z'`;
+    const early = await readyToPay('full');
+    const co1 = await checkout(early.token);
+    await wompiEvent(co1.json.reference, 11000000);
+    const e = (await me(early.token)).json;
+    assert.equal(e.jersey_included, true);
+
+    const split = await readyToPay('split');
+    const co2 = await checkout(split.token);
+    await wompiEvent(co2.json.reference, 5500000);
+    const s1 = (await me(split.token)).json;
+    const msgs = await sql`select template, body from notifications_outbox where registration_id = ${s1.id}`;
+    assert.ok(msgs.some((m: any) => m.template === 'reserved' && /Para recibir tu jersey/.test(m.body)));
+    assert.ok(msgs.some((m: any) => m.template === 'balance_jersey_closed'));
+    clock = new Date('2027-03-20T15:00:00Z'); // después del cierre del jersey, antes del vencimiento
+    const co3 = await checkout(split.token, { installment: 2 });
+    assert.equal(co3.status, 201, JSON.stringify(co3.json));
+    await wompiEvent(co3.json.reference, 5500000);
+    const s2 = (await me(split.token)).json;
+    assert.equal(s2.status, 'paid');
+    assert.equal(s2.jersey_included, false);
+    const [paid] = await sql`select body from notifications_outbox where registration_id = ${s1.id} and template = 'paid_full'`;
+    assert.match(paid.body, /no incluye jersey/);
+    const sum = await call('GET', '/admin/summary', { headers: ADMIN });
+    assert.ok(sum.json.jersey_included >= 1 && sum.json.jersey_excluded >= 1);
+  } finally {
+    clock = saved;
+    await sql`update events set jersey_deadline_at = null`;
+  }
+});
+
+test('talla del jersey: solo de la lista y sin cambios después del cierre del pedido', async () => {
+  const reg = await readyToPay('full');
+  const bad = await call('PATCH', '/registrations/me', { token: reg.token, body: { form_data: { talla: 'XXXXL' } } });
+  assert.equal(bad.status, 422);
+  const ok = await call('PATCH', '/registrations/me', { token: reg.token, body: { form_data: { talla: 'm' } } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  assert.equal(ok.json.form_data.talla, 'M');
+  assert.deepEqual(ok.json.event.jersey_sizes, ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL']);
+  try {
+    await sql`update events set jersey_deadline_at = ${new Date(clock.getTime() - 3600_000)}`;
+    const late = await call('PATCH', '/registrations/me', { token: reg.token, body: { form_data: { talla: 'L' } } });
+    assert.equal(late.status, 409);
+    assert.equal(late.json.error.code, 'JERSEY_CLOSED');
+    const same = await call('PATCH', '/registrations/me', { token: reg.token, body: { form_data: { talla: 'M', emergency_name: 'Luis Pérez' } } });
+    assert.equal(same.status, 200, 'la misma talla no es un cambio');
+  } finally {
+    await sql`update events set jersey_deadline_at = null`;
+  }
+  const list = await call('GET', '/admin/registrations', { headers: ADMIN });
+  assert.equal(list.json.registrations.find((r: any) => r.doc_number === reg.doc).talla, 'M');
 });

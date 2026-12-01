@@ -18,6 +18,7 @@ MOCK = os.environ.get('MOCK_URL', 'http://localhost:8799')
 DB = os.environ.get('DATABASE_URL', 'postgres://pgtest@localhost:5433/xr_e2e')
 ADMIN = os.environ.get('ADMIN_API_KEY', 'admin-e2e-key-0123456789abcdef')
 INTERNAL = os.environ.get('INTERNAL_API_KEY', 'internal-e2e-key-0123456789')
+TEST_KEY = os.environ.get('TEST_MODE_KEY', 'test-mode-e2e-key-0123456789abcdef')
 SHOTS = os.environ.get('SHOTS', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'shots'))
 os.makedirs(SHOTS, exist_ok=True)
 
@@ -159,12 +160,25 @@ def fill_datos(page, p):
     page.click('#view-datos button[type=submit]')
 
 
-def choose_race(page, distance='40K', cat_index=1):
+def choose_race(page, distance='40K', cat_index=1, talla='M'):
     page.wait_for_selector('#view-carrera:not([hidden])', timeout=15000)
     page.check(f'input[name=distance][value="{distance}"]')
     page.wait_for_function('() => !document.getElementById("category").disabled')
     page.select_option('#category', index=cat_index)
+    page.wait_for_timeout(300)
+    if page.is_visible('#talla'):
+        page.select_option('#talla', talla)
     page.wait_for_timeout(400)
+
+
+def admin_login(page):
+    page.goto(f'{SITE}/admin.html')
+    page.fill('#key', ADMIN)
+    page.click('#login-form button')
+    page.wait_for_selector('#panel:not([hidden])', timeout=15000)
+    page.wait_for_selector('#tiles .tile')
+    # Las confirmaciones del panel se aceptan sin abrir el diálogo nativo.
+    page.evaluate('() => { window.confirm = () => true; }')
 
 
 def pay(page, outcome='approve', expect_amount=None):
@@ -260,7 +274,7 @@ def pago_completo_con_codigo_por_enlace(run):
     page.check('#eps_consent')
     page.click('#extra button')
     page.wait_for_function('() => document.getElementById("extra-msg").textContent === "Datos guardados."')
-    assert sql(f"select r.sensitive_consent_at is not null, r.terms_version from registrations r join participants p on p.id = r.participant_id where p.doc_number = '{p['doc_number']}' and r.status = 'paid'")[0] == ['t', '2026-11-20']
+    assert sql(f"select r.sensitive_consent_at is not null, r.terms_version from registrations r join participants p on p.id = r.participant_id where p.doc_number = '{p['doc_number']}' and r.status = 'paid'")[0] == ['t', '2026-12-01']
     assert sql(f"select redeemed_count from promo_codes where code = 'E2E10'")[0][0] == '1'
     msgs = messages_for(p['doc_number'], 'paid_full')
     assert msgs and link_token(msgs[0][1]), 'no se encoló la confirmación con enlace'
@@ -839,6 +853,227 @@ def capturas_de_los_avisos_legales(run):
         assert overflow(page) <= 0
         assert not ctx.errors, ctx.errors
         ctx.close()
+
+
+# ---------- precio oculto, modo prueba, trazabilidad, pagos manuales y listas de documentos ----------
+
+@test
+def precio_oculto_con_inscripciones_cerradas(run):
+    sql("update events set registration_open = false")
+    try:
+        st, ev, _ = api('GET', '/event')
+        assert st == 200 and ev['base_cents'] is None and ev['reserve_cents'] is None, ev
+        ctx = run.context(mobile=True)
+        page = ctx.new_page()
+        page.goto(f'{SITE}/inscripcion.html')
+        page.wait_for_selector('#view-cerrado:not([hidden])', timeout=15000)
+        assert page.is_hidden('#ticket'), 'el tiquete con montos se ve con inscripciones cerradas'
+        assert '$' not in page.inner_text('.plate-wrap'), page.inner_text('.plate-wrap')
+        assert page.is_hidden('#testmode')
+        page.screenshot(path=SHOTS + '/cerrado_sin_precio.png', full_page=True)
+        ctx.close()
+    finally:
+        sql("update events set registration_open = true")
+
+
+def sim_pay(page, outcome='simpay-ok', amount=None):
+    page.wait_for_selector('#simpay[open]', timeout=15000)
+    if amount:
+        assert page.text_content('#simpay-amount') == amount, page.text_content('#simpay-amount')
+    page.click('#' + outcome)
+    page.wait_for_selector('#simpay:not([open])', state='attached', timeout=15000)
+
+
+@test
+def modo_prueba_de_punta_a_punta(run):
+    sql("update events set registration_open = false, jersey_deadline_at = now() + interval '30 days'")
+    try:
+        p = person()
+        ctx = run.context(mobile=True)
+        page = ctx.new_page()
+        page.goto(f'{SITE}/inscripcion.html#prueba={TEST_KEY}')
+        page.wait_for_selector('#view-datos:not([hidden])', timeout=15000)
+        assert page.is_visible('#testmode'), 'no se ve el aviso de modo prueba'
+        assert 'prueba=' not in page.url, 'la llave de prueba quedó en la barra de direcciones'
+        fill_datos(page, p)
+        page.wait_for_selector('#view-carrera:not([hidden])', timeout=15000)
+        assert page.is_visible('#talla'), 'no se pide la talla del jersey'
+        page.check('input[name=distance][value="40K"]')
+        page.wait_for_function('() => !document.getElementById("category").disabled')
+        page.select_option('#category', index=1)
+        page.wait_for_timeout(300)
+        page.click('#view-carrera button[type=submit]')
+        page.wait_for_function('() => /talla/.test(document.getElementById("alert").textContent)')
+        page.select_option('#talla', 'L')
+        page.wait_for_timeout(400)
+        page.click('#view-carrera button[type=submit]')
+        page.wait_for_selector('#view-pago:not([hidden])')
+        assert page.is_visible('#pay-jersey') and 'Jersey incluido' in page.text_content('#pay-jersey')
+        page.check('input[name=plan][value=split]')
+        assert 'no se devuelve' in page.text_content('#plans')
+        click_pay(page)
+        page.wait_for_selector('#simpay[open]', timeout=15000)
+        page.screenshot(path=SHOTS + '/prueba_pasarela_simulada.png')
+        sim_pay(page, 'simpay-no', '$55.000')
+        page.wait_for_selector('#view-pago:not([hidden])', timeout=15000)
+        assert 'rechazado' in page.text_content('#alert')
+        click_pay(page)
+        sim_pay(page, 'simpay-ok', '$55.000')
+        page.wait_for_selector('#view-estado:not([hidden])', timeout=15000)
+        assert page.text_content('#estado-tag') == 'Cupo reservado'
+        assert page.is_visible('#due-jersey-wrap') and 'jersey' in page.text_content('#estado-jersey')
+        page.screenshot(path=SHOTS + '/prueba_reserva_con_jersey.png', full_page=True)
+        assert overflow(page) <= 0
+        page.click('#pay-balance')
+        sim_pay(page, 'simpay-ok', '$55.000')
+        page.wait_for_selector('#view-estado:not([hidden])', timeout=15000)
+        page.wait_for_function('() => document.getElementById("estado-tag").textContent === "Inscripción confirmada"')
+        assert 'talla L' in page.text_content('#estado-jersey')
+        row = sql(f"select r.is_test, r.status, r.jersey_included, r.form_data->>'talla' from registrations r join participants p on p.id = r.participant_id where p.doc_number = '{p['doc_number']}'")
+        assert row == [['t', 'paid', 't', 'L']], row
+        assert not ctx.errors, ctx.errors
+        run.test_person = p
+        ctx.close()
+    finally:
+        sql("update events set registration_open = true, jersey_deadline_at = null")
+
+
+@test
+def panel_inscripciones_trazabilidad_y_pago_manual(run):
+    p = person()
+    st, res, _ = api('POST', '/registrations', dict(p, consent=True))
+    assert st == 201, res
+    tok = res['resume_token']
+    api('PATCH', '/registrations/me', {'distance': '25K', 'category': 'Femenino', 'form_data': {'talla': 'S'}}, tok)
+    api('PUT', '/registrations/me/plan', {'plan': 'split'}, tok)
+    ref = res['registration']['short_id']
+    ctx = run.context()
+    page = ctx.new_page()
+    admin_login(page)
+    page.click('[data-tab=inscripciones]')
+    page.wait_for_function('() => /inscripciones/.test(document.getElementById("regs-count").textContent)')
+    page.fill('#reg-search', p['doc_number'])
+    page.wait_for_timeout(200)
+    assert page.locator('#regs tbody tr').count() == 1
+    page.click('#regs tbody tr')
+    page.wait_for_selector('#reg-dialog[open]')
+    page.wait_for_selector('#rd-body .payform', timeout=10000)
+    body = page.text_content('#rd-body')
+    for txt in ['Tratamiento de datos', 'Autorizaciones', 'Cuotas', 'Historial', 'Inscripción creada']:
+        assert txt in body, txt
+    page.fill('#mp-receipt', 'NEQUI-778899')
+    page.fill('#mp-note', 'Verificado en el extracto')
+    page.click('#rd-body .payform button[type=submit]')
+    page.wait_for_function('() => /Pago registrado/.test(document.getElementById("rd-alert").textContent)', timeout=15000)
+    assert 'cupo reservado' in page.text_content('#rd-alert')
+    assert 'Pago registrado a mano' in page.text_content('#rd-body')
+    assert 'NEQUI-778899' in page.text_content('#rd-body')
+    page.screenshot(path=SHOTS + '/panel_detalle_inscripcion.png', full_page=False)
+    # Segundo pago con el mismo comprobante: rechazado.
+    page.fill('#mp-receipt', 'NEQUI-778899')
+    page.click('#rd-body .payform button[type=submit]')
+    page.wait_for_function('() => /ya está registrado/.test(document.getElementById("rd-alert").textContent)', timeout=15000)
+    page.fill('#mp-receipt', 'TRF-0099')
+    page.select_option('#mp-method', 'TRANSFERENCIA')
+    page.click('#rd-body .payform button[type=submit]')
+    page.wait_for_function('() => /inscripción pagada/.test(document.getElementById("rd-alert").textContent)', timeout=15000)
+    assert page.locator('#rd-body .payform').count() == 0, 'el formulario de pago sigue visible en una inscripción pagada'
+    page.click('#rd-close')
+    st, d, _ = admin('GET', f'/admin/registrations/{ref}')
+    assert d['registration']['status'] == 'paid' and [x['method_type'] for x in d['payments']] == ['QR', 'TRANSFERENCIA'], d['payments']
+    assert all('#t=rt_' not in m['body'] for m in d['messages']), 'el panel expone enlaces con llave'
+    page.wait_for_function(f'() => /{p["full_name"]}/.test(document.getElementById("regs").textContent)')
+    with page.expect_download() as dl:
+        page.click('#regs-csv')
+    text = open(dl.value.path(), encoding='utf-8-sig').read()
+    assert p['doc_number'] in text and ';S;' in text, 'el CSV no trae la talla'
+    page.click('[data-tab=pagos]')
+    page.wait_for_function('() => /NEQUI-778899/.test(document.getElementById("ledger").textContent)')
+    page.click('[data-tab=control]')
+    page.wait_for_function('() => document.getElementById("verdict").textContent.length > 0')
+    assert ref not in page.text_content('#mismatches')
+    # Móvil: el detalle no desborda
+    ctx2 = run.context(mobile=True)
+    m = ctx2.new_page()
+    admin_login(m)
+    m.click('[data-tab=inscripciones]')
+    m.wait_for_selector('#regs tbody tr')
+    m.fill('#reg-search', p['doc_number'])
+    m.wait_for_timeout(200)
+    m.click('#regs tbody tr')
+    m.wait_for_selector('#rd-body .timeline', timeout=10000)
+    assert m.evaluate('() => { const r = document.querySelector("#reg-dialog"); return r.scrollWidth - r.clientWidth; }') <= 1
+    m.screenshot(path=SHOTS + '/panel_detalle_movil.png')
+    assert not ctx.errors, ctx.errors
+    assert not ctx2.errors, ctx2.errors
+    ctx2.close()
+    ctx.close()
+
+
+@test
+def panel_datos_de_prueba_y_borrado(run):
+    if not getattr(run, 'test_person', None):
+        modo_prueba_de_punta_a_punta(run)
+    doc = run.test_person['doc_number']
+    ctx = run.context()
+    page = ctx.new_page()
+    admin_login(page)
+    page.click('[data-tab=inscripciones]')
+    page.wait_for_function('() => /inscripciones/.test(document.getElementById("regs-count").textContent)')
+    assert doc not in page.text_content('#regs'), 'una prueba aparece entre las inscripciones reales'
+    page.check('#test-view')
+    page.wait_for_selector('#testbar:not([hidden])')
+    page.wait_for_function(f'() => document.getElementById("regs").textContent.includes("{doc}")')
+    page.click('#regs tbody tr')
+    page.wait_for_selector('#rd-body .timeline', timeout=10000)
+    assert 'pago simulado' in page.text_content('#rd-body')
+    assert 'Prueba' in page.text_content('#rd-body .pill.test')
+    page.click('#rd-close')
+    page.screenshot(path=SHOTS + '/panel_datos_de_prueba.png')
+    page.click('#test-purge')
+    page.wait_for_function('() => /Se borraron/.test(document.getElementById("alert").textContent)', timeout=15000)
+    assert sql("select count(*) from registrations where is_test")[0][0] == '0'
+    assert sql(f"select count(*) from participants where doc_number = '{doc}'")[0][0] == '0'
+    assert int(sql("select count(*) from registrations where not is_test")[0][0]) > 0, 'el borrado tocó inscripciones reales'
+    assert not ctx.errors, ctx.errors
+    ctx.close()
+
+
+@test
+def codigos_personales_desde_una_lista(run):
+    docs = [new_doc() for _ in range(3)]
+    ctx = run.context()
+    page = ctx.new_page()
+    admin_login(page)
+    page.click('[data-tab=codigos]')
+    page.fill('#l-docs', 'documento\n' + '\n'.join(f'{d[:2]}.{d[2:5]}.{d[5:]}' for d in docs) + '\n' + docs[0])
+    page.wait_for_function('() => /3 documentos/.test(document.getElementById("l-count").textContent)')
+    page.fill('#l-batch', 'club-e2e')
+    page.fill('#l-value', '20')
+    page.click('#list-form button[type=submit]')
+    page.wait_for_function('() => /3 códigos creados en el lote CLUB-E2E/.test(document.getElementById("l-result").textContent)', timeout=15000)
+    page.wait_for_function('() => document.getElementById("batch-filter").value === "CLUB-E2E"')
+    assert page.locator('#codes tbody tr').count() == 3
+    page.screenshot(path=SHOTS + '/panel_codigos_desde_lista.png', full_page=True)
+    with page.expect_download() as dl:
+        page.click('#codes-csv')
+    rows = [l.split(';') for l in open(dl.value.path(), encoding='utf-8-sig').read().splitlines()[1:]]
+    assert sorted(r[6] for r in rows) == sorted(docs), rows
+    code_for = {r[6]: r[0] for r in rows}
+    # Recargar la misma lista no duplica.
+    page.click('#list-form button[type=submit]')
+    page.wait_for_function('() => /0 códigos creados/.test(document.getElementById("l-result").textContent)', timeout=15000)
+    # El código solo sirve con su documento.
+    other = person()
+    st, res, _ = api('POST', '/registrations', dict(other, consent=True))
+    st, r, _ = api('PATCH', '/registrations/me', {'distance': '40K', 'category': 'Open Masculino (18-29)', 'promo_code': code_for[docs[0]]}, res['resume_token'])
+    assert st >= 400, 'un código personal funcionó con otro documento'
+    owner = dict(person(), doc_number=docs[0])
+    st, res, _ = api('POST', '/registrations', dict(owner, consent=True))
+    st, r, _ = api('PATCH', '/registrations/me', {'distance': '40K', 'category': 'Open Masculino (18-29)', 'promo_code': code_for[docs[0]]}, res['resume_token'])
+    assert st == 200 and r['discount_cents'] == 2_200_000, r
+    assert not ctx.errors, ctx.errors
+    ctx.close()
 
 
 def main():

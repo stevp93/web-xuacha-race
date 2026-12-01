@@ -36,5 +36,7 @@ export function loadConfig(): AppConfig {
     adminApiKey: env('ADMIN_API_KEY') ?? '',
     turnstileSecret: env('TURNSTILE_SECRET') || undefined,
     n8nWebhookUrl: env('N8N_WEBHOOK_URL') || undefined,
+    // Modo prueba: solo con una llave de al menos 24 caracteres.
+    testModeKey: (env('TEST_MODE_KEY') ?? '').length >= 24 ? env('TEST_MODE_KEY') : undefined,
   };
 }
