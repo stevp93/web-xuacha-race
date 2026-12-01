@@ -337,6 +337,8 @@
         el('span', { class: 'option-sub', text: p.sub }),
       ])]));
     });
+    // Términos ya aceptados en un intento anterior: la casilla aparece marcada.
+    $('terms').checked = !!r.terms_accepted;
     show('pago');
     paintPay();
   }
@@ -351,9 +353,9 @@
   $('plans').addEventListener('change', function (e) { state.plan = e.target.value; paintPay(); });
   $('back-carrera').addEventListener('click', function () { patch({ step: 2 }).then(openCarrera).catch(fail); });
 
-  function goCheckout(btn) {
+  function goCheckout(btn, body) {
     busy(btn, true, 'Abriendo la pasarela de pagos…');
-    return XR.api('POST', '/registrations/me/checkout', {})
+    return XR.api('POST', '/registrations/me/checkout', body || {})
       .then(function (c) { window.location.href = c.checkout_url; })
       .catch(function (err) { busy(btn, false); checkoutFailed(err); });
   }
@@ -376,10 +378,11 @@
 
   $('view-pago').addEventListener('submit', function (e) {
     e.preventDefault(); hideAlert();
+    if (!$('terms').checked) { $('terms').focus(); showAlert('Acepta los términos y condiciones para continuar al pago.'); return; }
     var btn = $('pay-btn');
     busy(btn, true, 'Abriendo la pasarela de pagos…');
     XR.api('PUT', '/registrations/me/plan', { plan: state.plan })
-      .then(function (reg) { state.reg = reg; busy(btn, false); return goCheckout(btn); })
+      .then(function (reg) { state.reg = reg; busy(btn, false); return goCheckout(btn, { accept_terms: true }); })
       .catch(function (err) { busy(btn, false); checkoutFailed(err); });
   });
 
@@ -416,6 +419,7 @@
     $('emergency_name').value = fd.emergency_name || '';
     $('emergency_phone').value = fd.emergency_phone || '';
     $('eps').value = fd.eps || '';
+    $('eps_consent').checked = !!r.sensitive_consent;
     $('extra-msg').textContent = '';
     show('estado');
     renderPlate();
@@ -439,11 +443,23 @@
 
   $('extra').addEventListener('submit', function (e) {
     e.preventDefault(); hideAlert();
+    var eps = $('eps').value.trim(), msg = $('extra-msg');
+    // La EPS es un dato sensible: solo se envía con la autorización expresa marcada.
+    if (eps && !$('eps_consent').checked && !state.reg.sensitive_consent) {
+      msg.textContent = 'Para guardar tu EPS marca la autorización, o deja ese campo vacío.'; msg.className = 'hint err';
+      $('eps_consent').focus();
+      return;
+    }
+    var body = { form_data: { emergency_name: $('emergency_name').value.trim(), emergency_phone: $('emergency_phone').value.trim(), eps: eps } };
+    if (eps && $('eps_consent').checked) body.sensitive_consent = true;
     var btn = e.target.querySelector('button');
     busy(btn, true);
-    patch({ form_data: { emergency_name: $('emergency_name').value.trim(), emergency_phone: $('emergency_phone').value.trim(), eps: $('eps').value.trim() } })
-      .then(function () { $('extra-msg').textContent = 'Datos guardados.'; $('extra-msg').className = 'hint ok'; })
-      .catch(fail).then(function () { busy(btn, false); });
+    patch(body)
+      .then(function () { msg.textContent = 'Datos guardados.'; msg.className = 'hint ok'; })
+      .catch(function (err) {
+        if (err.code === 'SENSITIVE_CONSENT_REQUIRED' || err.status === 422) { msg.textContent = err.message; msg.className = 'hint err'; } else { fail(err); }
+      })
+      .then(function () { busy(btn, false); });
   });
 
   // ---------- inicio ----------

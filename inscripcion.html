@@ -58,7 +58,6 @@
                         <select id="doc_type" name="doc_type">
                             <option value="CC">Cédula</option>
                             <option value="CE">Cédula de extranjería</option>
-                            <option value="TI">Tarjeta de identidad</option>
                             <option value="PP">Pasaporte</option>
                         </select>
                     </div>
@@ -79,8 +78,9 @@
 
                 <label class="check">
                     <input id="consent" name="consent" type="checkbox" required>
-                    <span>Autorizo el tratamiento de mis datos para gestionar mi inscripción y recibir mensajes del evento por WhatsApp.</span>
+                    <span>Soy mayor de edad y autorizo a XUACHA RACE a tratar mis datos para gestionar mi inscripción y enviarme por WhatsApp y correo los mensajes de la inscripción, según la <a href="privacidad.html" target="_blank" rel="noopener">Política de tratamiento de datos</a>.</span>
                 </label>
+                <p class="fine" id="privacy-notice">Responsable: Comité Organizador de XUACHA RACE · <a href="mailto:Xuacharace2026@gmail.com">Xuacharace2026@gmail.com</a>. Puedes conocer, actualizar, rectificar y suprimir tus datos y revocar esta autorización. Los guardamos en servidores de nuestro proveedor en Estados Unidos y no los vendemos ni los usamos para publicidad de terceros.</p>
 
                 <div id="turnstile-slot"></div>
 
@@ -100,8 +100,7 @@
                             <select id="rec_doc_type">
                                 <option value="CC">Cédula</option>
                                 <option value="CE">Cédula de extranjería</option>
-                                <option value="TI">Tarjeta de identidad</option>
-                                <option value="PP">Pasaporte</option>
+                                    <option value="PP">Pasaporte</option>
                             </select>
                         </div>
                         <div class="field">
@@ -171,8 +170,16 @@
                     <div class="options options-stack" id="plans"></div>
                 </fieldset>
 
+                <label class="check">
+                    <input id="terms" type="checkbox" required>
+                    <span>Acepto los <a href="terminos.html" target="_blank" rel="noopener">Términos y condiciones</a> y el reglamento de la edición, y declaro que tengo EPS o seguro médico vigente.</span>
+                </label>
+
                 <button class="btn btn-primary" type="submit" id="pay-btn">Pagar</button>
-                <p class="hint center">Te llevamos a la página segura de la pasarela de pagos. Aquí nunca pedimos datos de tu tarjeta.</p>
+                <div class="paynote" role="note">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-2a2 2 0 0 1 4 0v2h-4V7Zm3 9.7V18h-2v-1.3a2 2 0 1 1 2 0Z"/></svg>
+                    <p><strong>No captamos datos de pago.</strong> Pagas en la página segura de la pasarela de pagos: XUACHA RACE nunca ve ni guarda los datos de tu tarjeta o de tu cuenta. Tienes 5 días hábiles para <a href="terminos.html#retracto" target="_blank" rel="noopener">retractarte</a>.</p>
+                </div>
                 <button class="link" type="button" id="back-carrera">Cambiar distancia o categoría</button>
             </form>
 
@@ -190,10 +197,11 @@
 
                 <form id="extra" hidden novalidate>
                     <h2>Datos para el día de la carrera</h2>
-                    <p class="hint">Los usa el equipo médico y de ruta. Puedes completarlos después.</p>
+                    <p class="hint">Son opcionales. Los usan el equipo médico y de ruta solo si tienes una emergencia, y se borran 30 días después de la carrera.</p>
                     <div class="field">
                         <label for="emergency_name">Contacto de emergencia</label>
                         <input id="emergency_name" type="text" maxlength="80" autocomplete="off">
+                        <p class="hint">Cuéntale que nos das sus datos: solo lo llamaremos si tienes una emergencia.</p>
                     </div>
                     <div class="row">
                         <div class="field">
@@ -201,10 +209,14 @@
                             <input id="emergency_phone" type="tel" inputmode="numeric" maxlength="15" autocomplete="off">
                         </div>
                         <div class="field">
-                            <label for="eps">EPS</label>
-                            <input id="eps" type="text" maxlength="60" autocomplete="off">
+                            <label for="eps">EPS <em>(opcional)</em></label>
+                            <input id="eps" type="text" maxlength="60" autocomplete="off" aria-describedby="eps-note">
                         </div>
                     </div>
+                    <label class="check check-sm">
+                        <input id="eps_consent" type="checkbox">
+                        <span id="eps-note">Autorizo el tratamiento de mi EPS, un dato sensible de salud, solo para coordinar mi atención médica durante el evento. Sé que no estoy obligado a darla.</span>
+                    </label>
                     <button class="btn btn-ghost" type="submit">Guardar datos</button>
                     <p class="hint" id="extra-msg"></p>
                 </form>
@@ -240,6 +252,7 @@
 
     <footer class="foot">
         <p>¿Necesitas ayuda? <a id="foot-wa" href="#" rel="noopener">Escríbenos por WhatsApp</a></p>
+        <nav class="foot-legal" aria-label="Información legal"><a href="terminos.html">Términos y condiciones</a><a href="privacidad.html">Política de datos</a><a href="https://www.sic.gov.co" rel="noopener">Superintendencia de Industria y Comercio</a></nav>
     </footer>
 
     <script src="assets/js/xr-config.js"></script>

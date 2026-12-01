@@ -1,5 +1,56 @@
 # Cambios
 
+## 2027.4 · 30 de noviembre de 2026 · avisos legales, consentimientos y verificación de inyección SQL
+
+Pruebas: 47 de integración (10 nuevas) y 25 de extremo a extremo (4 nuevas). Función de Supabase
+redesplegada (versión 5, huella `2b13e14902f84411`) y migración `20261120010000` aplicada.
+
+### Verificación de inyección SQL
+- **Revisión del código**: todas las consultas usan plantillas parametrizadas de postgres.js (los
+  valores viajan aparte del SQL); no hay `sql.unsafe` ni concatenación de texto en consultas. La
+  única consulta con columnas dinámicas (`update ... set ${d(p)}`) solo recibe nombres de columna
+  fijados en el servidor.
+- **Prueba dinámica con sqlmap 1.10** (nivel 2, riesgo 2, PostgreSQL) contra la API local con la
+  misma base de datos: 12 rutas y 44 parámetros, incluidos los del cuerpo JSON, `form_data`, el
+  encabezado `Authorization`, el panel, las rutas internas y el webhook. Resultado: ningún
+  parámetro inyectable. Valores como `Robert'); DROP TABLE participants;--` se guardan tal cual,
+  como texto.
+
+### Normas (Colombia)
+- **Ley 1581 de 2012 y Decreto 1377 de 2013**: nueva página `privacidad.html` con la Política de
+  tratamiento de datos (responsable, finalidades, datos sensibles, menores, encargados y
+  transmisión a Estados Unidos, derechos, consultas en 10 días hábiles y reclamos en 15,
+  conservación y seguridad). Aviso de privacidad junto a la autorización del formulario. Cada
+  autorización guarda fecha y versión (`participants.consent_version`).
+- **Dato sensible (EPS)**: opcional, con autorización expresa y aparte; la API no la guarda sin
+  ella (`422 SENSITIVE_CONSENT_REQUIRED`). La EPS y el contacto de emergencia se borran solos
+  30 días después de la carrera (cron).
+- **Menores**: el reglamento no admite menores; se retira la tarjeta de identidad del formulario y
+  la API la rechaza (`422 ADULTS_ONLY`). La autorización incluye la declaración de mayoría de edad.
+- **Ley 1480 de 2011 (Estatuto del Consumidor)**: nueva página `terminos.html` (proveedor,
+  servicio, precio total, pago seguro, retracto de 5 días hábiles con devolución en 15 días
+  calendario, reversión del pago, PQR con radicado y enlace a la SIC). Los términos se aceptan
+  antes del primer pago y la API lo exige (`422 TERMS_REQUIRED`) y guarda fecha y versión.
+- **No captamos datos de pago**: aviso junto al botón de pago, en los términos, en la política y
+  en el pie de todas las páginas, con enlace a la Superintendencia de Industria y Comercio.
+- **Ley 2300 de 2023**: recordatorios y avisos solo de lunes a viernes de 8:00 a 18:00 y sábados
+  de 8:00 a 14:00 (margen dentro de la franja legal), nunca domingos ni festivos (calendario
+  colombiano con Ley Emiliani y la Ley 2578 de 2026) y máximo uno al día por número. Se aplica al
+  programarlos y otra vez al entregarlos. Las confirmaciones de pago y los códigos que pide la
+  persona salen siempre.
+- **Cookies**: Google Analytics y Microsoft Clarity solo se cargan si la persona los acepta en el
+  aviso (botón «Cookies» en el pie para cambiar la elección); al retirar el permiso se borran sus
+  cookies. Nunca se cargan en inscripción, resultado ni panel. En la portada el aviso aparece al
+  pasar la película para no tapar el logo.
+
+### Pendiente del organizador
+- Completar en `tools/generar_paginas.py` (`ORG`) el NIT o cédula, el domicilio y la dirección
+  del responsable; hoy las páginas legales muestran «Por publicar».
+- Ajustar en el reglamento 2027 la cláusula de «no devoluciones por ninguna causa» (no puede
+  desconocer el retracto) y la de uso de teléfonos y correos «para fines comerciales de
+  patrocinadores» (requiere autorización aparte y opcional).
+- Definir qué pasa con el valor de la reserva si el saldo no se paga a tiempo.
+
 ## 2027.3 · 30 de noviembre de 2026 · correcciones de contenido de la portada
 
 - Eslogan nuevo: «Xuacha, el legado de los Dioses» (película de portada, cinta y pie de página).

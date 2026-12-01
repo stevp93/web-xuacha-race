@@ -300,3 +300,18 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--da
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 4s; } }
 #recovery-verify { margin-top: 24px; }
+
+/* ---------- avisos legales del formulario ---------- */
+.check a { color: var(--ink); text-underline-offset: 3px; }
+.check a:hover { color: var(--lime); }
+.check-sm { margin: 0 0 20px; font-size: 13px; line-height: 1.5; }
+.fine { margin: -12px 0 24px 32px; font-size: 12px; line-height: 1.55; color: #7f7e78; }
+.fine a { color: inherit; text-underline-offset: 2px; }
+.paynote { display: flex; gap: 12px; align-items: flex-start; margin: 16px 0 6px; padding: 14px 16px; background: rgba(196, 248, 42, .05); border: 1px solid rgba(196, 248, 42, .28); border-radius: var(--radius); }
+.paynote svg { flex: none; width: 20px; height: 20px; margin-top: 1px; fill: var(--lime); }
+.paynote p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--mute); }
+.paynote strong { color: var(--ink); font-weight: 600; }
+.paynote a { color: var(--ink); text-underline-offset: 3px; }
+.foot-legal { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; margin-top: 10px; font-size: 12px; }
+.foot-legal a { color: var(--mute) !important; text-decoration: none; padding: 6px 0; }
+.foot-legal a:hover { color: var(--lime) !important; }

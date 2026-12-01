@@ -10,6 +10,21 @@ OUTL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width=
 
 NAV = [('index.html', 'Inicio', '01'), ('recorrido.html', 'Recorrido', '02'), ('experiencia.html', 'Experiencia', '03'), ('info.html', 'Información', '04')]
 
+# ---------- datos legales ----------
+# Responsable del tratamiento de datos y proveedor ante el consumidor (Ley 1581 de 2012; Ley 1480 de 2011,
+# art. 50). Los campos en None los completa el organizador: mientras falten, el sitio muestra "Por publicar".
+ORG = {
+    'nombre': 'Comité Organizador de XUACHA RACE',
+    'identificacion': None,   # NIT (o cédula si es persona natural)
+    'domicilio': None,        # ciudad de domicilio
+    'direccion': None,        # dirección física y de notificaciones judiciales
+}
+EMAIL = 'Xuacharace2026@gmail.com'
+WA_SHOW = '+57 323 933 5820'
+LEGAL_VERSION = '2026-11-20'           # debe coincidir con POLICY_VERSION y TERMS_VERSION del backend
+LEGAL_DATE = '20 de noviembre de 2026'
+LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-2a2 2 0 0 1 4 0v2h-4V7Zm3 9.7V18h-2v-1.3a2 2 0 1 1 2 0Z"/></svg>'
+
 def page(file, title, desc, body, track):
     links = ''.join(f'<a href="{h}"{" aria-current=\"page\"" if h == file else ""}>{t}</a>' for h, t, _ in NAV)
     mlinks = ''.join(f'<a href="{h}"{" aria-current=\"page\"" if h == file else ""}><small>{n}</small>{t}</a>' for h, t, n in NAV)
@@ -62,6 +77,12 @@ def page(file, title, desc, body, track):
       <nav aria-label="Pie de página">
         <a href="recorrido.html">Recorrido</a><a href="experiencia.html">Experiencia</a><a href="info.html">Información</a><a href="inscripcion.html">Inscripción</a>
         <a href="https://wa.me/{WA}?text={WA_TXT}" rel="noopener">WhatsApp</a><a href="https://www.instagram.com/xuacharace" rel="noopener">Instagram</a>
+      </nav>
+    </div>
+    <div class="legalbar">
+      <p class="paysafe">{LOCK}<span>Esta web no recibe ni guarda datos de tarjetas, claves ni cuentas bancarias: pagas directamente en la página segura de la pasarela de pagos o en la app de tu banco.</span></p>
+      <nav aria-label="Información legal">
+        <a href="terminos.html"{" aria-current=\"page\"" if file == 'terminos.html' else ""}>Términos y condiciones</a><a href="privacidad.html"{" aria-current=\"page\"" if file == 'privacidad.html' else ""}>Política de datos</a><button type="button" data-cookies>Cookies</button><a href="https://www.sic.gov.co" rel="noopener">Superintendencia de Industria y Comercio</a>
       </nav>
     </div>
     <div class="base">
@@ -299,7 +320,8 @@ FAQ = [('¿Cuándo es la edición 2027 y cuánto cuesta?', 'La carrera es el dom
        ('¿Qué medios de pago aceptan?', 'Los medios de pago se anuncian con la apertura de inscripciones. El pago se hace en la página segura de la pasarela: esta web nunca pide ni guarda datos de tu tarjeta.'),
        ('Empecé mi inscripción y no la terminé. ¿Qué hago?', 'Abre el enlace que te enviamos por WhatsApp, o entra a Inscripción, elige "Ya empecé mi inscripción" y escribe tu documento. Te enviamos un código para retomarla donde quedó.'),
        ('Tengo un código de descuento. ¿Dónde lo uso?', 'En el paso "Tu carrera". Si lo recibiste como enlace o QR, al abrirlo el código se aplica solo.'),
-       ('¿Hay devoluciones?', 'La política de devoluciones y cesión de cupo de 2027 se publica en el reglamento de la edición.')]
+       ('¿Hay devoluciones?', 'Tienes derecho de retracto: dentro de los 5 días hábiles siguientes a tu primer pago puedes desistir y te devolvemos todo lo pagado. Las demás devoluciones y la cesión de cupo se rigen por el reglamento 2027. Los detalles están en los <a href="terminos.html#retracto">Términos y condiciones</a>.'),
+       ('¿Qué hacen con mis datos?', 'Los usamos para tu inscripción, tus pagos y los mensajes de la carrera, nunca para venderlos ni para publicidad de terceros. La EPS es opcional y se borra 30 días después del evento. Todo está en la <a href="privacidad.html">Política de tratamiento de datos</a>.')]
 INFO = phero('Información', ['Lo que', '<span class="l">necesitas</span>', 'saber'], 'Pagos, cuotas, inscripción y contacto.', 'scene-1.webp') + f"""
 <section class="section">
   <div class="wrap">
@@ -320,14 +342,151 @@ INFO = phero('Información', ['Lo que', '<span class="l">necesitas</span>', 'sab
     <div class="links two">
       <a class="linkrow rv" href="Documentos/ReglamentoXR.pdf" rel="noopener"><div><span>PDF · Edición 2026</span><strong>Reglamento</strong></div>{OUTL}</a>
       <a class="linkrow rv" href="Documentos/LIBRO%20DE%20RUTA%20XR%20.pdf" rel="noopener" style="--d:1"><div><span>PDF · Edición 2026</span><strong>Libro de ruta</strong></div>{OUTL}</a>
+      <a class="linkrow rv" href="terminos.html"><div><span>Inscripción y pago</span><strong>Términos y condiciones</strong></div>{ARROW}</a>
+      <a class="linkrow rv" href="privacidad.html" style="--d:1"><div><span>Ley 1581 de 2012</span><strong>Política de datos</strong></div>{ARROW}</a>
     </div>
   </div>
 </section>"""
+
+# ---------- páginas legales ----------
+
+def tbd(v):
+    return v if v else '<em class="tbd">Por publicar</em>'
+
+IDCARD = f'''<dl class="idcard">
+  <div><dt>Nombre</dt><dd>{ORG['nombre']}</dd></div>
+  <div><dt>NIT o cédula</dt><dd>{tbd(ORG['identificacion'])}</dd></div>
+  <div><dt>Domicilio</dt><dd>{tbd(ORG['domicilio'])}</dd></div>
+  <div><dt>Dirección y notificaciones</dt><dd>{tbd(ORG['direccion'])}</dd></div>
+  <div><dt>Correo</dt><dd><a href="mailto:{EMAIL}">{EMAIL}</a></dd></div>
+  <div><dt>WhatsApp</dt><dd><a href="https://wa.me/{WA}" rel="noopener">{WA_SHOW}</a></dd></div>
+</dl>'''
+
+NOPAY = f'''<aside class="callout" role="note">{LOCK}<div><strong>No captamos datos de pago</strong>
+  <p>Los números de tu tarjeta, su código de seguridad, tus claves y el acceso a tu cuenta bancaria los usas solo en la página segura de la pasarela de pagos o en la app de tu banco. Esta web y el equipo de XUACHA RACE nunca los ven, los reciben ni los guardan: del pago solo conocemos la confirmación (referencia, valor, fecha, estado y medio usado). Nunca te pediremos esos datos por WhatsApp, correo ni teléfono; si alguien lo hace a nombre de XUACHA RACE, no respondas y avísanos.</p></div></aside>'''
+
+def legal(eyebrow, h1, lead, sections):
+    toc = ''.join(f'<li><a href="#{sid}">{title}</a></li>' for sid, title, _ in sections)
+    body = ''.join(f'<section id="{sid}"><h2><span>{i:02d}</span>{title}</h2>{html}</section>' for i, (sid, title, html) in enumerate(sections, 1))
+    return f'''<section class="legal-hero">
+  <div class="wrap">
+    <span class="eyebrow">{eyebrow}</span>
+    <h1>{h1}</h1>
+    <p class="meta">Versión {LEGAL_VERSION} · Vigente desde el {LEGAL_DATE}</p>
+    <p class="lead">{lead}</p>
+  </div>
+</section>
+<div class="wrap legal">
+  <nav class="toc" aria-label="Contenido de la página"><p>Contenido</p><ol>{toc}</ol></nav>
+  <article class="doc">{body}</article>
+</div>'''
+
+PRIVACIDAD = legal('Información legal', 'Política de tratamiento<br><span class="o">de datos personales</span>',
+    'Qué datos tuyos usamos para inscribirte a XUACHA RACE, para qué, con quién los compartimos y cómo ejercer tus derechos. Se rige por la Ley 1581 de 2012 y el Decreto 1377 de 2013, hoy compilado en el Decreto 1074 de 2015.', [
+    ('responsable', 'Responsable del tratamiento', f'''<p>El responsable de tus datos es:</p>{IDCARD}
+<p>Las consultas y los reclamos sobre datos personales los atiende el equipo organizador en esos mismos canales.</p>'''),
+    ('datos', 'Qué datos tratamos', f'''<ul>
+<li><strong>Para inscribirte:</strong> nombre completo, tipo y número de documento, correo y número de WhatsApp.</li>
+<li><strong>De tu carrera:</strong> distancia y categoría (que reflejan tu rango de edad y tu sexo), el código de descuento si usas uno, el plan de pago y el estado de tus pagos: valor, fecha, referencia y medio de pago.</li>
+<li><strong>Para el día de la carrera, si decides darlos:</strong> nombre y teléfono de un contacto de emergencia y el nombre de tu EPS.</li>
+<li><strong>Técnicos:</strong> dirección IP y fecha y hora de lo que haces en el formulario, para proteger el sistema, evitar abusos y dejar prueba de tus autorizaciones. En las páginas informativas, datos de navegación solo si aceptas las cookies de analítica.</li>
+<li><strong>Tu imagen:</strong> fotografías y videos que se toman durante el evento.</li>
+</ul>{NOPAY}'''),
+    ('finalidades', 'Para qué los usamos', '''<ol class="alpha">
+<li>Crear y gestionar tu inscripción: cupo, distancia, categoría, número de corredor y entrega del kit.</li>
+<li>Cobrar la inscripción y conciliar los pagos: pago completo, reserva y saldo, y códigos de descuento.</li>
+<li>Enviarte por WhatsApp y correo los mensajes de tu inscripción: confirmaciones de pago, el código para retomarla, recordatorios del saldo e información logística del evento.</li>
+<li>Atenderte si tienes una emergencia durante la carrera, con tu contacto de emergencia y tu EPS.</li>
+<li>Cronometrar la carrera y publicar los resultados con tu nombre, número, categoría y tiempo.</li>
+<li>Proteger el sitio y prevenir fraudes, suplantaciones y abusos.</li>
+<li>Atender tus peticiones, quejas y reclamos, y cumplir obligaciones legales, contables y tributarias o los requerimientos de las autoridades.</li>
+<li>Divulgar el evento con fotos y videos de la jornada en los canales oficiales de XUACHA RACE.</li>
+<li>Si aceptas las cookies de analítica, medir de forma agregada cómo se usa el sitio para mejorarlo.</li>
+</ol>
+<p>No vendemos tus datos ni los entregamos a patrocinadores u otras marcas para que te envíen publicidad. Cualquier uso distinto de los anteriores necesita una autorización nueva y aparte.</p>'''),
+    ('sensibles', 'Datos sensibles: tu EPS', '''<p>El nombre de tu EPS es un dato relativo a la salud y, por eso, un dato sensible. <strong>No estás obligado a darlo ni a autorizar su tratamiento</strong>, y ninguna parte de la inscripción depende de ello. El reglamento exige que cada corredor tenga EPS o seguro médico, y basta con que lo declares al pagar.</p>
+<p>Si decides darla, te pedimos una autorización expresa y aparte. La usamos solo para coordinar tu atención médica si la necesitas durante la carrera; la conocen únicamente la organización y el personal médico, y se borra automáticamente 30 días después del evento, junto con tu contacto de emergencia.</p>'''),
+    ('menores', 'Menores de edad', '''<p>XUACHA RACE no está diseñado para menores de edad: la inscripción es solo para mayores de 18 años y no admite tarjeta de identidad. No recolectamos a sabiendas datos de menores; si detectamos la inscripción de un menor, la anulamos y suprimimos sus datos.</p>'''),
+    ('terceros', 'Datos de tu contacto de emergencia', '''<p>Si nos das el nombre y el teléfono de otra persona como contacto de emergencia, declaras que ella sabe que nos los entregas y está de acuerdo. Solo la llamaremos si tienes una emergencia durante el evento.</p>'''),
+    ('encargados', 'Con quién los compartimos', '''<p>Solo con quienes nos ayudan a prestar el servicio, que deben protegerlos y usarlos únicamente para lo que les encargamos:</p>
+<ul>
+<li><strong>Supabase</strong>, que aloja la base de datos y el servidor de las inscripciones, con servidores en Estados Unidos.</li>
+<li><strong>La entidad que procesa tu pago</strong> (pasarela de pagos o banco), que se anuncia con la apertura de inscripciones. Puede recibir tus datos de identificación y contacto para el cobro; los datos de tu tarjeta o cuenta los recibe directamente ella, bajo sus propias políticas.</li>
+<li><strong>Servicios de mensajería y automatización</strong> con los que enviamos los mensajes de WhatsApp, que es un servicio de Meta.</li>
+<li><strong>GitHub</strong>, que aloja este sitio, y <strong>Cloudflare</strong>, que verifica en el formulario que no seas un robot. Procesan datos técnicos como tu dirección IP.</li>
+<li><strong>Google</strong> (Google Analytics) y <strong>Microsoft</strong> (Clarity), solo si aceptas las cookies de analítica.</li>
+<li><strong>La empresa de cronometraje</strong> (nombre, número, categoría y tiempos), <strong>la aseguradora</strong> de la póliza de accidentes del evento (datos de identificación) y <strong>el personal médico y de rescate</strong> (contacto de emergencia y EPS, solo si los necesitas).</li>
+<li><strong>Las autoridades</strong> que los soliciten en ejercicio de sus funciones.</li>
+</ul>
+<p>Varios de estos proveedores están fuera de Colombia, principalmente en Estados Unidos. Al autorizar el tratamiento aceptas que tus datos se transmitan a ellos solo para las finalidades de esta política.</p>'''),
+    ('cookies', 'Cookies y almacenamiento en tu navegador', '''<ul>
+<li><strong>Necesarios, siempre activos:</strong> el formulario guarda en tu navegador la llave para retomar tu inscripción, el borrador del primer paso y tu elección sobre las cookies. Sirven para que el sitio funcione y no se usan para seguirte.</li>
+<li><strong>Analítica, solo si la aceptas:</strong> Google Analytics 4 (cookies <code>_ga</code> y <code>_ga_*</code>) y Microsoft Clarity (cookies <code>_clck</code> y <code>_clsk</code>, con mapas de calor y grabaciones anónimas de la navegación) para saber qué páginas se visitan y mejorar el sitio. Nunca se cargan en las páginas de inscripción, de resultado del pago ni de administración.</li>
+</ul>
+<p>Puedes cambiar tu elección cuando quieras con el botón <button type="button" class="inline-link" data-cookies>Cookies</button>, que también está al pie de cada página. Si retiras el permiso, borramos las cookies de analítica de este sitio.</p>'''),
+    ('derechos', 'Tus derechos', '''<p>Como titular de los datos puedes, de forma gratuita:</p>
+<ul>
+<li>Conocer, actualizar y rectificar tus datos.</li>
+<li>Pedir prueba de la autorización que nos diste.</li>
+<li>Saber cómo hemos usado tus datos.</li>
+<li>Revocar la autorización o pedir que suprimamos tus datos, salvo los que debamos conservar por un deber legal o contractual, como los soportes de los pagos.</li>
+<li>Presentar quejas ante la Superintendencia de Industria y Comercio, después de haber hecho tu consulta o reclamo ante nosotros.</li>
+</ul>'''),
+    ('procedimiento', 'Cómo ejercerlos', f'''<p>Escríbenos a <a href="mailto:{EMAIL}?subject=Datos%20personales">{EMAIL}</a> con el asunto «Datos personales», o por <a href="https://wa.me/{WA}" rel="noopener">WhatsApp</a>. Incluye tu nombre, tu documento, lo que pides y cómo quieres que te respondamos. Antes de entregar o cambiar datos verificamos tu identidad.</p>
+<ul>
+<li><strong>Consultas:</strong> te respondemos en máximo 10 días hábiles. Si no es posible, te explicamos el motivo y te respondemos dentro de los 5 días hábiles siguientes.</li>
+<li><strong>Reclamos</strong> (corregir, actualizar, suprimir o revocar): te respondemos en máximo 15 días hábiles, prorrogables hasta por 8 días hábiles más con aviso. Si al reclamo le falta información, te la pedimos dentro de los 5 días siguientes; si pasan 2 meses sin que la envíes, se entiende que desististe. Mientras lo resolvemos, el dato queda marcado como «reclamo en trámite».</li>
+</ul>'''),
+    ('conservacion', 'Cuánto tiempo los conservamos', '''<ul>
+<li>La EPS y el contacto de emergencia se borran automáticamente 30 días después de la carrera.</li>
+<li>Los datos de la inscripción y de los pagos se conservan mientras dure la edición en la que te inscribiste y, después, solo el tiempo que exijan las normas contables, tributarias y de protección al consumidor: hasta 10 años para los soportes contables. Cumplido ese plazo, se suprimen.</li>
+<li>La base de datos de inscripciones permanece vigente mientras se organice XUACHA RACE, y cada dato se conserva solo por los plazos anteriores.</li>
+</ul>'''),
+    ('seguridad', 'Seguridad', '''<p>Usamos conexiones cifradas, una base de datos sin acceso público y con permisos mínimos, enlaces de acceso que solo llegan a tu WhatsApp, códigos de un solo uso, límites contra intentos abusivos y pruebas de seguridad periódicas, y no tratamos datos de tarjetas. Ninguna medida es infalible: si ocurre un incidente que afecte tus datos, te avisaremos y lo informaremos a la Superintendencia de Industria y Comercio como exige la ley.</p>'''),
+    ('cambios', 'Cambios a esta política', '''<p>Cada versión se publica en esta página con su fecha, y guardamos la versión que autorizaste. Si cambian el responsable o las finalidades, te avisaremos por WhatsApp o correo antes de aplicar el cambio y, si cambia la finalidad, te pediremos una nueva autorización.</p>'''),
+])
+
+TERMINOS = legal('Información legal', 'Términos y condiciones<br><span class="o">de inscripción y pago</span>',
+    'Las reglas de la compra de tu inscripción a XUACHA RACE 2027 en www.xuacharace.com. Las aceptas antes de pagar y, con el primer pago aprobado, celebras con el organizador un contrato de prestación de servicios regido por la ley colombiana, en especial por el Estatuto del Consumidor (Ley 1480 de 2011).', [
+    ('organizador', 'Quién organiza y vende', f'''{IDCARD}<p>El reglamento de la edición, que se publica antes de abrir inscripciones, completa estas condiciones en lo deportivo y logístico.</p>'''),
+    ('servicio', 'Qué compras', '''<p>El cupo para correr XUACHA RACE 2027 el domingo 18 de abril de 2027, con salida en la Unidad Deportiva Centro Cívico de Soacha, en la distancia y la categoría que elijas, con lo que incluya la inscripción según la página <a href="experiencia.html">Experiencia</a> y el reglamento de la edición. El valor y la lista definitiva de lo incluido se publican con la apertura de inscripciones y se muestran antes de pagar. El jersey oficial y otros productos se venden aparte.</p>'''),
+    ('requisitos', 'Requisitos para inscribirte', '''<ul>
+<li>Ser mayor de 18 años.</li>
+<li>Tener EPS o seguro médico vigente.</li>
+<li>Dar datos verdaderos. La inscripción es personal e intransferible, salvo lo que permita el reglamento.</li>
+<li>Aceptar el reglamento de la edición 2027.</li>
+</ul>'''),
+    ('proceso', 'Cómo se hace la inscripción', '''<ol>
+<li><strong>Tus datos:</strong> nombre, documento, correo y WhatsApp, con tu autorización para tratarlos.</li>
+<li><strong>Tu carrera:</strong> distancia, categoría y, si tienes, un código de descuento. Puedes cambiarlos mientras no hayas pagado.</li>
+<li><strong>Tu pago:</strong> antes de pagar ves el resumen con el valor de la inscripción, el descuento, el total y lo que pagas hoy, y aceptas estas condiciones. Pagas por el medio que se habilite y, cuando el pago se confirma, te enviamos la confirmación por WhatsApp con la referencia de tu inscripción.</li>
+</ol>
+<p>Tu inscripción queda guardada y puedes consultarla cuando quieras con el enlace que te enviamos o con tu documento.</p>'''),
+    ('precio', 'Precio y formas de pago', '''<ul>
+<li>El precio está en pesos colombianos y el valor que ves antes de pagar es el total: no se suman recargos por el medio de pago.</li>
+<li><strong>Pago completo</strong> en una sola transacción, o <strong>reserva más saldo</strong>: pagas una parte hoy y el resto hasta la fecha límite que aparece en el resumen. No hay intereses ni estudio de crédito, y te recordamos el saldo por WhatsApp.</li>
+<li>Si el saldo no se paga a tiempo, te avisamos y, vencido el plazo de gracia que indica ese aviso, la inscripción vence y el cupo se libera. Lo que ocurre en ese caso con el valor de la reserva lo define el reglamento de la edición.</li>
+<li>Los códigos de descuento tienen vigencia y cupos, pueden ser personales y se validan de nuevo al pagar.</li>
+<li>Los medios de pago se anuncian con la apertura de inscripciones.</li>
+</ul>'''),
+    ('pago-seguro', 'Seguridad del pago', f'''{NOPAY}<p>Tu banco o la pasarela pueden pedirte validaciones adicionales. El organizador responde por la seguridad de los medios de pago que pone a tu disposición, propios o de terceros.</p>'''),
+    ('retracto', 'Derecho de retracto', f'''<p>Como compras a distancia un servicio que empieza a prestarse más adelante, puedes retractarte <strong>dentro de los 5 días hábiles siguientes a tu primer pago</strong>, sin dar explicaciones (Ley 1480 de 2011, artículo 47). Escríbenos a <a href="mailto:{EMAIL}?subject=Retracto">{EMAIL}</a> o por WhatsApp con tu nombre, tu documento y la referencia de tu inscripción.</p>
+<p>Te devolvemos todo lo pagado, sin descuentos ni retenciones, a más tardar dentro de los 15 días calendario siguientes, por el mismo medio de pago o el que acordemos contigo.</p>'''),
+    ('reversion', 'Reversión del pago', '''<p>Si pagaste con tarjeta de crédito, débito u otro instrumento de pago electrónico y fuiste víctima de fraude, no hiciste la operación, o el servicio no se presta o no corresponde a lo que compraste, puedes pedir que se reverse el pago (Ley 1480 de 2011, artículo 51, y Decreto 587 de 2016). Dentro de los 5 días hábiles siguientes a que te enteres, presenta tu queja ante nosotros por correo o WhatsApp y, en ese mismo plazo, avisa a la entidad que emitió tu instrumento de pago.</p>'''),
+    ('cambios', 'Cambios, cesiones y cancelación', '''<p>Los cambios de distancia, categoría o titular después del pago, las devoluciones distintas del retracto y de la reversión, y lo que ocurre si el evento se aplaza o se cancela se rigen por el reglamento de la edición 2027. Nada de lo que diga el reglamento limita los derechos que te reconoce la ley.</p>'''),
+    ('mensajes', 'Mensajes que te enviamos', '''<p>Por WhatsApp y correo solo te escribimos sobre tu inscripción. Las confirmaciones de pago y el código que pidas para retomarla llegan en el momento. Los recordatorios y demás avisos llegan de lunes a viernes de 8:00 a. m. a 6:00 p. m. y los sábados de 8:00 a. m. a 2:00 p. m., nunca en domingo ni festivo y como máximo uno al día (Ley 2300 de 2023). No te enviamos publicidad sin tu autorización.</p>'''),
+    ('pqr', 'Peticiones, quejas y reclamos', f'''<p>Escríbenos a <a href="mailto:{EMAIL}?subject=PQR">{EMAIL}</a> con el asunto «PQR», o por <a href="https://wa.me/{WA}" rel="noopener">WhatsApp</a>. Te confirmamos que la recibimos con un número de radicado, la fecha y la hora, para que puedas hacerle seguimiento, y te respondemos dentro de los 15 días hábiles siguientes.</p>
+<p>Si no quedas conforme, puedes acudir a la <a href="https://www.sic.gov.co" rel="noopener">Superintendencia de Industria y Comercio</a>, la autoridad de protección al consumidor en Colombia.</p>'''),
+    ('datos', 'Tus datos personales', '''<p>Tratamos tus datos según la <a href="privacidad.html">Política de tratamiento de datos personales</a>. La EPS es opcional y solo se guarda con tu autorización expresa.</p>'''),
+    ('ley', 'Ley aplicable y versión', f'''<p>Estas condiciones se rigen por las leyes de Colombia. Las publicamos para que puedas consultarlas, imprimirlas y descargarlas antes y después de pagar, y registramos la fecha y la versión que aceptaste. Versión vigente: {LEGAL_VERSION}.</p>'''),
+])
 
 D = 'Carrera de MTB en Soacha, Cundinamarca, el 18 de abril de 2027. Competencia de 40 km y travesía de 25 km.'
 for f, t, d, b in [('index.html', 'XUACHA RACE 2027 · Carrera MTB en Soacha', D, HOME),
                    ('recorrido.html', 'Recorrido · XUACHA RACE 2027', 'Competencia 40 km y travesía 25 km desde la Unidad Deportiva Centro Cívico de Soacha.', RUTA),
                    ('experiencia.html', 'Experiencia · XUACHA RACE 2027', 'Lo que incluye la inscripción a XUACHA RACE.', EXP),
-                   ('info.html', 'Información · XUACHA RACE 2027', 'Pagos en cuotas, inscripción, preguntas frecuentes y contacto de XUACHA RACE.', INFO)]:
+                   ('info.html', 'Información · XUACHA RACE 2027', 'Pagos en cuotas, inscripción, preguntas frecuentes y contacto de XUACHA RACE.', INFO),
+                   ('privacidad.html', 'Política de tratamiento de datos · XUACHA RACE', 'Cómo trata XUACHA RACE los datos personales de quienes se inscriben: finalidades, derechos y procedimiento.', PRIVACIDAD),
+                   ('terminos.html', 'Términos y condiciones · XUACHA RACE', 'Condiciones de inscripción y pago de XUACHA RACE 2027: precio, pago seguro, retracto, reversión y PQR.', TERMINOS)]:
     (OUT / f).write_text(page(f, t, d, b, None), encoding='utf-8')
 print('ok')

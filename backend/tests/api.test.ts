@@ -7,7 +7,10 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import postgres from 'postgres';
 import { createApp, type AppConfig } from '../supabase/functions/_shared/app.ts';
-import { sha256Hex } from '../supabase/functions/_shared/util.ts';
+import { balanceSchedule } from '../supabase/functions/_shared/messages.ts';
+import {
+  bogotaDayKey, colombianHolidays, contactDayOnOrBefore, inContactWindow, nextContactSlot, sha256Hex,
+} from '../supabase/functions/_shared/util.ts';
 
 const ADMIN_URL = process.env.TEST_DATABASE_URL ?? 'postgres://postgres@localhost:5432/postgres';
 const DB = 'xr_test_' + Date.now();
@@ -53,6 +56,7 @@ before(async () => {
   await sql.unsafe(readFileSync(root + 'supabase/migrations/20261116000100_promo_personal.sql', 'utf8'));
   await sql.unsafe(readFileSync(root + 'supabase/migrations/20261116000200_indexes.sql', 'utf8'));
   await sql.unsafe(readFileSync(root + 'supabase/migrations/20261120000000_revoke_public_roles.sql', 'utf8'));
+  await sql.unsafe(readFileSync(root + 'supabase/migrations/20261120010000_legal_consents.sql', 'utf8'));
   await sql.unsafe(readFileSync(root + 'supabase/seed.sql', 'utf8'));
   await sql`update events set registration_open = true`;
   app = createApp({ sql, cfg, now: () => clock, fetchImpl });
@@ -113,7 +117,7 @@ async function wompiEvent(reference: string, amount: number, status = 'APPROVED'
   return { ...res, id };
 }
 
-const checkout = (token: string) => call('POST', '/registrations/me/checkout', { token, body: {} });
+const checkout = (token: string, body: any = { accept_terms: true }) => call('POST', '/registrations/me/checkout', { token, body });
 const me = (token: string) => call('GET', '/registrations/me', { token });
 const outbox = (regId: string) => sql`select template, status, scheduled_at from notifications_outbox where registration_id = ${regId} order by scheduled_at, template`;
 
@@ -210,11 +214,10 @@ test('reserva aprobada: estado, recordatorios programados e idempotencia', async
   assert.equal(count('balance_reminder', 'pending'), 4, '7, 3, 1 y 0 días');
   assert.equal(count('balance_overdue', 'pending'), 1);
   assert.equal(count('draft_reminder', 'cancelled'), 2, 'recordatorios de borrador cancelados');
-  // Todos los recordatorios caen entre 8:00 y 20:00 de Bogotá.
-  for (const r of rows.filter((x: any) => x.template.startsWith('balance_'))) {
-    const h = (new Date(r.scheduled_at).getUTCHours() + 19) % 24;
-    assert.ok(h >= 8 && h < 20, `hora ${h}`);
-  }
+  // Ley 2300 de 2023: todos los recordatorios caen en la franja permitida y como máximo uno por día.
+  const reminders = rows.filter((x: any) => x.template.startsWith('balance_'));
+  for (const r of reminders) assert.ok(inContactWindow(new Date(r.scheduled_at)), `fuera de franja: ${r.scheduled_at}`);
+  assert.equal(new Set(reminders.map((r: any) => bogotaDayKey(new Date(r.scheduled_at)))).size, reminders.length);
   // Con pagos registrados ya no se puede cambiar la distancia ni el plan.
   assert.equal((await call('PATCH', '/registrations/me', { token: reg.token, body: { distance: '25K' } })).status, 409);
   assert.equal((await call('PUT', '/registrations/me/plan', { token: reg.token, body: { plan: 'full' } })).status, 409);
@@ -339,21 +342,27 @@ test('el enlace enviado por WhatsApp permite retomar en el paso guardado', async
 });
 
 test('cola de mensajes: exige llave, entrega una vez y confirma', async () => {
-  assert.equal((await call('GET', '/internal/outbox/due')).status, 401);
-  const key = { headers: { authorization: 'Bearer internal-key' } };
-  const first = await call('GET', '/internal/outbox/due?limit=50', key);
-  assert.ok(first.json.messages.length > 0);
-  assert.ok(first.json.messages.every((m: any) => /^57\d{10}$/.test(m.number) && m.text.length > 10));
-  const second = await call('GET', '/internal/outbox/due?limit=50', key);
-  const firstIds = new Set(first.json.messages.map((m: any) => m.id));
-  assert.ok(second.json.messages.every((m: any) => !firstIds.has(m.id)), 'un mensaje tomado no se entrega dos veces');
+  const saved = clock;
+  clock = new Date('2027-01-12T15:00:00Z'); // martes 10:00 en Bogotá, dentro de la franja
+  try {
+    assert.equal((await call('GET', '/internal/outbox/due')).status, 401);
+    const key = { headers: { authorization: 'Bearer internal-key' } };
+    const first = await call('GET', '/internal/outbox/due?limit=50', key);
+    assert.ok(first.json.messages.length > 0);
+    assert.ok(first.json.messages.every((m: any) => /^57\d{10}$/.test(m.number) && m.text.length > 10));
+    const second = await call('GET', '/internal/outbox/due?limit=50', key);
+    const firstIds = new Set(first.json.messages.map((m: any) => m.id));
+    assert.ok(second.json.messages.every((m: any) => !firstIds.has(m.id)), 'un mensaje tomado no se entrega dos veces');
 
-  const [m1, m2] = first.json.messages;
-  assert.equal((await call('POST', `/internal/outbox/${m1.id}/ack`, { body: { ok: true }, ...key })).status, 204);
-  await call('POST', `/internal/outbox/${m2.id}/ack`, { body: { ok: false, error: 'timeout' }, ...key });
-  const rows = await sql`select id, status, last_error from notifications_outbox where id in ${sql([m1.id, m2.id])}`;
-  assert.equal(rows.find((r: any) => r.id === m1.id).status, 'sent');
-  assert.deepEqual([rows.find((r: any) => r.id === m2.id).status, rows.find((r: any) => r.id === m2.id).last_error], ['pending', 'timeout']);
+    const [m1, m2] = first.json.messages;
+    assert.equal((await call('POST', `/internal/outbox/${m1.id}/ack`, { body: { ok: true }, ...key })).status, 204);
+    await call('POST', `/internal/outbox/${m2.id}/ack`, { body: { ok: false, error: 'timeout' }, ...key });
+    const rows = await sql`select id, status, last_error from notifications_outbox where id in ${sql([m1.id, m2.id])}`;
+    assert.equal(rows.find((r: any) => r.id === m1.id).status, 'sent');
+    assert.deepEqual([rows.find((r: any) => r.id === m2.id).status, rows.find((r: any) => r.id === m2.id).last_error], ['pending', 'timeout']);
+  } finally {
+    clock = saved;
+  }
 });
 
 test('página de resultado: un id ajeno o inventado no marca nada como pagado', async () => {
@@ -723,4 +732,144 @@ test('checkout: el teléfono solo se prellena para números de Colombia', async 
   const u2 = new URL((await checkout(fr.json.resume_token)).json.checkout_url);
   assert.equal(u2.searchParams.get('customer-data:phone-number'), null);
   assert.equal(u2.searchParams.get('customer-data:phone-number-prefix'), null);
+});
+
+// ---------- normas: Ley 2300 de 2023, Ley 1581 de 2012, Ley 1480 de 2011 ----------
+
+test('festivos de Colombia: ley Emiliani, Semana Santa y Virgen de Chiquinquirá (Ley 2578 de 2026)', () => {
+  assert.deepEqual([...colombianHolidays(2027)].sort(), [
+    '2027-01-01', '2027-01-11', '2027-03-22', '2027-03-25', '2027-03-26', '2027-05-01', '2027-05-10',
+    '2027-05-31', '2027-06-07', '2027-07-05', '2027-07-12', '2027-07-20', '2027-08-07', '2027-08-16',
+    '2027-10-18', '2027-11-01', '2027-11-15', '2027-12-08', '2027-12-25',
+  ]);
+  const y2026 = colombianHolidays(2026);
+  for (const d of ['2026-01-12', '2026-03-23', '2026-04-02', '2026-04-03', '2026-05-18', '2026-06-08', '2026-06-15',
+    '2026-07-13', '2026-08-17', '2026-11-02', '2026-11-16']) assert.ok(y2026.has(d), d);
+  assert.equal(y2026.size, 19);
+});
+
+test('franja de contacto: lunes a viernes y sábados con horario, nunca domingos ni festivos', () => {
+  const at = (iso: string) => new Date(iso); // horas en UTC; Bogotá = UTC-5
+  assert.equal(inContactWindow(at('2027-01-12T15:00:00Z')), true, 'martes 10:00');
+  assert.equal(inContactWindow(at('2027-01-12T12:30:00Z')), false, 'martes 7:30');
+  assert.equal(inContactWindow(at('2027-01-12T23:30:00Z')), false, 'martes 18:30');
+  assert.equal(inContactWindow(at('2027-01-16T15:00:00Z')), true, 'sábado 10:00');
+  assert.equal(inContactWindow(at('2027-01-16T19:30:00Z')), false, 'sábado 14:30');
+  assert.equal(inContactWindow(at('2027-01-10T15:00:00Z')), false, 'domingo');
+  assert.equal(inContactWindow(at('2027-01-11T15:00:00Z')), false, 'lunes festivo de Reyes');
+  // Sábado por la tarde → el lunes es festivo → martes 8:00.
+  assert.equal(nextContactSlot(at('2027-01-09T21:00:00Z')).toISOString(), '2027-01-12T13:00:00.000Z');
+  // Un aviso para un domingo se adelanta al sábado.
+  assert.equal(contactDayOnOrBefore(at('2027-01-17T20:00:00Z'), 9).toISOString(), '2027-01-16T14:00:00.000Z');
+});
+
+test('recordatorios del saldo: si el vencimiento cae en festivo, el aviso se adelanta y no se repite el día', () => {
+  // Vence el lunes festivo 12 de julio de 2027 a las 23:59 de Bogotá.
+  const due = new Date('2027-07-13T04:59:59Z');
+  const plan = balanceSchedule(new Date('2027-06-01T15:00:00Z'), due);
+  const days = plan.map((p) => bogotaDayKey(p.at));
+  assert.equal(new Set(days).size, plan.length, 'uno por día');
+  for (const p of plan) assert.ok(inContactWindow(p.at), p.key);
+  const last = plan.filter((p) => p.daysLeft >= 0).at(-1)!;
+  assert.equal(bogotaDayKey(last.at), '2027-07-10', 'el sábado anterior, no el festivo');
+  assert.equal(last.daysLeft, 2);
+  assert.equal(bogotaDayKey(plan.find((p) => p.key === 'overdue')!.at), '2027-07-14');
+});
+
+test('cola de mensajes: en domingo solo salen confirmaciones y códigos; en franja, un recordatorio por número al día', async () => {
+  const saved = clock;
+  const key = { headers: { authorization: 'Bearer internal-key' } };
+  try {
+    const to = '+573001112233';
+    await sql`update notifications_outbox set status = 'cancelled' where status = 'pending'`;
+    await sql`insert into notifications_outbox (to_e164, template, body, scheduled_at, dedupe_key) values
+      (${to}, 'otp', 'Tu código es 123456', '2027-01-01', 'ley2300-otp'),
+      (${to}, 'draft_reminder', 'Recordatorio 1', '2027-01-01', 'ley2300-r1'),
+      (${to}, 'draft_reminder', 'Recordatorio 2', '2027-01-02', 'ley2300-r2')`;
+    clock = new Date('2027-01-17T15:00:00Z'); // domingo
+    const sunday = (await call('GET', '/internal/outbox/due?limit=50', key)).json.messages;
+    assert.deepEqual(sunday.map((m: any) => m.template), ['otp']);
+    const ack = (m: any) => call('POST', `/internal/outbox/${m.id}/ack`, { body: { ok: true }, ...key });
+    await ack(sunday[0]);
+    clock = new Date('2027-01-18T15:00:00Z'); // lunes hábil, 10:00
+    const monday = (await call('GET', '/internal/outbox/due?limit=50', key)).json.messages;
+    assert.deepEqual(monday.map((m: any) => m.text), ['Recordatorio 1']);
+    await ack(monday[0]);
+    const again = (await call('GET', '/internal/outbox/due?limit=50', key)).json.messages;
+    assert.equal(again.length, 0, 'el segundo espera al día siguiente');
+    clock = new Date('2027-01-19T15:00:00Z');
+    const tuesday = (await call('GET', '/internal/outbox/due?limit=50', key)).json.messages;
+    assert.deepEqual(tuesday.map((m: any) => m.text), ['Recordatorio 2']);
+  } finally {
+    clock = saved;
+  }
+});
+
+test('mayores de edad: la tarjeta de identidad no se admite', async () => {
+  const r = await newRegistration({ doc_type: 'TI' });
+  assert.equal(r.status, 422);
+  assert.equal(r.json.error.code, 'ADULTS_ONLY');
+});
+
+test('autorización de datos: se guarda fecha y versión de la política', async () => {
+  const r = await newRegistration();
+  const [p] = await sql`select consent_at, consent_version from participants where doc_number = ${r.doc}`;
+  assert.ok(p.consent_at);
+  assert.equal(p.consent_version, '2026-11-20');
+});
+
+test('términos y condiciones: se aceptan antes del primer pago y quedan registrados', async () => {
+  const reg = await readyToPay('split');
+  const no = await checkout(reg.token, {});
+  assert.equal(no.status, 422);
+  assert.equal(no.json.error.code, 'TERMS_REQUIRED');
+  assert.equal((await me(reg.token)).json.terms_accepted, false);
+  const ok = await checkout(reg.token);
+  assert.equal(ok.status, 201);
+  const v = (await me(reg.token)).json;
+  assert.equal(v.terms_accepted, true);
+  const [row] = await sql`select terms_accepted_at, terms_version from registrations where id = ${v.id}`;
+  assert.equal(row.terms_version, '2026-11-20');
+  // Pagada la reserva, el saldo no vuelve a pedir la aceptación.
+  await wompiEvent(ok.json.reference, 5500000);
+  assert.equal((await checkout(reg.token, {})).status, 201);
+});
+
+test('EPS: dato sensible, opcional y solo con autorización expresa', async () => {
+  const reg = await newRegistration();
+  const no = await call('PATCH', '/registrations/me', { token: reg.token, body: { form_data: { eps: 'Sura' } } });
+  assert.equal(no.status, 422);
+  assert.equal(no.json.error.code, 'SENSITIVE_CONSENT_REQUIRED');
+  const empty = await call('PATCH', '/registrations/me', { token: reg.token, body: { form_data: { emergency_name: 'Luz Pérez', eps: '' } } });
+  assert.equal(empty.status, 200, 'sin EPS no hace falta la autorización');
+  const ok = await call('PATCH', '/registrations/me', { token: reg.token, body: { form_data: { eps: 'Sura' }, sensitive_consent: true } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.sensitive_consent, true);
+  assert.equal(ok.json.form_data.eps, 'Sura');
+  const later = await call('PATCH', '/registrations/me', { token: reg.token, body: { form_data: { eps: 'Compensar' } } });
+  assert.equal(later.status, 200, 'la autorización ya consta');
+});
+
+test('minimización: la EPS y el contacto de emergencia se borran 30 días después de la carrera', async () => {
+  const reg = await newRegistration();
+  await call('PATCH', '/registrations/me', { token: reg.token, body: { form_data: { eps: 'Sura', emergency_name: 'Luz Pérez', emergency_phone: '3001234567', talla: 'M' }, sensitive_consent: true } });
+  const [ev] = await sql`select event_date from events where id = 'xr2027'`;
+  const saved = clock;
+  const key = { headers: { authorization: 'Bearer internal-key' } };
+  try {
+    clock = new Date(new Date(ev.event_date).getTime() + 10 * 86_400_000);
+    assert.equal((await call('POST', '/internal/cron', key)).json.race_data_purged, 0, 'aún dentro del plazo');
+    clock = new Date(new Date(ev.event_date).getTime() + 31 * 86_400_000);
+    assert.ok((await call('POST', '/internal/cron', key)).json.race_data_purged >= 1);
+  } finally {
+    clock = saved;
+  }
+  const v = (await me(reg.token)).json;
+  assert.deepEqual(v.form_data, { talla: 'M' });
+});
+
+test('contacto de emergencia: el teléfono debe ser un número', async () => {
+  const reg = await newRegistration();
+  const r = await call('PATCH', '/registrations/me', { token: reg.token, body: { form_data: { emergency_phone: '1 OR 1=1' } } });
+  assert.equal(r.status, 422);
 });

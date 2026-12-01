@@ -4,11 +4,11 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { getEvent, rateLimit } from './db.ts';
-import { cancelPending, enqueue, templates } from './messages.ts';
+import { cancelPending, enqueue, templates, TRANSACTIONAL_TEMPLATES } from './messages.ts';
 import { applyTransactionUpdate } from './payments.ts';
 import { computeDiscount, splitAmounts } from './pricing.ts';
 import {
-  addDays, addHours, ApiError, clampToSendWindow, normalizePhone, otp6, randomToken, safeEqual, sha256Hex, shortId,
+  addDays, addHours, ApiError, atBogotaHour, inContactWindow, nextContactSlot, normalizePhone, otp6, randomToken, safeEqual, sha256Hex, shortId,
 } from './util.ts';
 import { buildCheckoutUrl, fetchByReference, fetchTransaction, verifyEvent, type WompiConfig } from './wompi.ts';
 
@@ -36,7 +36,14 @@ export type Deps = {
 };
 
 export const ACTIVE = ['draft', 'reserved', 'paid'];
-export const DOC_TYPES = ['CC', 'CE', 'TI', 'PP'];
+// Sin tarjeta de identidad: el reglamento no admite menores de edad (y así no se tratan datos de menores).
+export const DOC_TYPES = ['CC', 'CE', 'PP'];
+// Versión de la Política de tratamiento de datos y de los Términos y condiciones publicados en el sitio.
+// Se guarda con cada autorización y aceptación como prueba (Decreto 1377 de 2013, art. 7; Ley 1480 de 2011, art. 50).
+export const POLICY_VERSION = '2026-11-20';
+// Días después de la carrera en que se borran la EPS y el contacto de emergencia.
+export const RACE_DATA_DAYS = 30;
+export const TERMS_VERSION = '2026-11-20';
 export const CHECKOUT_TTL_MIN = 30;
 export const MAX_BODY_BYTES = 32 * 1024;
 export const DRAIN_MAX_BYTES = 16 * 1024 * 1024;
@@ -198,6 +205,8 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
       next_installment: next && ACTIVE.includes(reg.status) ? next.seq : null,
       last_attempt: last ? { status: last.status, reference: last.reference } : null,
       form_data: reg.form_data,
+      terms_accepted: !!reg.terms_accepted_at,
+      sensitive_consent: !!reg.sensitive_consent_at,
       participant: {
         full_name: p.full_name, doc_type: p.doc_type, doc_number: p.doc_number,
         email: p.email, whatsapp: p.whatsapp_e164,
@@ -285,6 +294,7 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
     const email = String(body.email ?? '').trim().toLowerCase();
     if (fullName.length < 5 || fullName.length > 120 || !fullName.includes(' ')) throw bad('Escribe nombre y apellido');
     if (!NAME_RE.test(fullName)) throw bad('Escribe tu nombre solo con letras, sin números ni símbolos');
+    if (docType === 'TI') throw new ApiError(422, 'ADULTS_ONLY', 'XUACHA RACE es solo para mayores de edad');
     if (!DOC_TYPES.includes(docType)) throw bad('Tipo de documento inválido');
     if (!/^[0-9A-Z]{5,15}$/.test(docNumber)) throw bad('Número de documento inválido');
     if (!/^[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}$/.test(email) || email.length > 160) throw bad('Correo inválido');
@@ -333,12 +343,14 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
         }
         [person] = await tx`
           update participants
-          set full_name = ${fullName}, email = ${email}, whatsapp_e164 = ${whatsapp}, consent_at = ${t}, updated_at = ${t}
+          set full_name = ${fullName}, email = ${email}, whatsapp_e164 = ${whatsapp},
+              consent_at = ${t}, consent_version = ${POLICY_VERSION}, updated_at = ${t}
           where id = ${person.id} returning *`;
       } else {
         [person] = await tx`
-          insert into participants (doc_type, doc_number, full_name, email, whatsapp_e164, consent_at, created_at, updated_at)
-          values (${docType}, ${docNumber}, ${fullName}, ${email}, ${whatsapp}, ${t}, ${t}, ${t})
+          insert into participants
+            (doc_type, doc_number, full_name, email, whatsapp_e164, consent_at, consent_version, created_at, updated_at)
+          values (${docType}, ${docNumber}, ${fullName}, ${email}, ${whatsapp}, ${t}, ${POLICY_VERSION}, ${t}, ${t})
           on conflict (doc_type, doc_number) do nothing returning *`;
         if (!person) throw new ApiError(409, 'REGISTRATION_EXISTS', 'Ya existe una inscripción con este documento.');
       }
@@ -357,7 +369,7 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
       for (const [key, hours] of [['1h', 1], ['24h', 24]] as const) {
         await enqueue(tx, {
           registrationId: created.id, to: whatsapp, template: 'draft_reminder', body: text,
-          scheduledAt: clampToSendWindow(addHours(t, hours)), dedupeKey: `draft:${created.id}:${key}`,
+          scheduledAt: nextContactSlot(addHours(t, hours)), dedupeKey: `draft:${created.id}:${key}`,
         });
       }
       await tx`insert into audit_log (registration_id, action, detail) values (${created.id}, 'registration_created', ${tx.json({ ip: clientIp(c) })})`;
@@ -385,6 +397,21 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
         if (!body.form_data || typeof body.form_data !== 'object' || Array.isArray(body.form_data)) throw bad('form_data inválido');
         const merged = { ...reg.form_data, ...body.form_data };
         if (JSON.stringify(merged).length > 4000) throw bad('form_data demasiado grande');
+        const phone = String(merged.emergency_phone ?? '').trim();
+        if (phone && !/^\+?\d[\d\s-]{6,18}$/.test(phone)) throw bad('Revisa el teléfono del contacto de emergencia');
+        // La EPS es un dato sensible (salud): se guarda solo con autorización expresa y es opcional
+        // (Ley 1581 de 2012, art. 6; Decreto 1377 de 2013, art. 6).
+        if (String(merged.eps ?? '').trim()) {
+          if (body.sensitive_consent === true) {
+            if (!reg.sensitive_consent_at) {
+              patch.sensitive_consent_at = t;
+              await tx`insert into audit_log (registration_id, action, detail) values (${reg.id}, 'sensitive_consent', ${tx.json({ ip: clientIp(c), version: POLICY_VERSION })})`;
+            }
+          } else if (!reg.sensitive_consent_at) {
+            throw new ApiError(422, 'SENSITIVE_CONSENT_REQUIRED',
+              'Para guardar tu EPS necesitamos tu autorización expresa. Si prefieres no darla, deja ese campo vacío.');
+          }
+        }
         patch.form_data = merged;
       }
       if (body.step !== undefined) {
@@ -475,7 +502,7 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
 
   // Crea un intento de pago y devuelve la URL firmada del Web Checkout.
   app.post('/registrations/me/checkout', async (c) => {
-    const body = await c.req.json().catch(() => ({}));
+    const body = (await c.req.json().catch(() => ({}))) ?? {};
     const t = now();
     if (!gatewayReady()) throw new ApiError(503, 'GATEWAY_NOT_CONFIGURED', 'El pago en línea aún no está habilitado.');
     const out = await sql.begin(async (tx: any) => {
@@ -483,6 +510,12 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
       await rateLimit(tx, `checkout:${reg.id}`, 12, 3600, t);
       if (!['draft', 'reserved'].includes(reg.status)) throw new ApiError(409, 'INSTALLMENT_NOT_PAYABLE', 'No hay pagos pendientes');
       if (!reg.plan) throw bad('Elige el plan de pago primero');
+      // Aceptación de términos y condiciones antes del primer pago, con fecha y versión como prueba.
+      if (!reg.terms_accepted_at) {
+        if (body.accept_terms !== true) throw new ApiError(422, 'TERMS_REQUIRED', 'Acepta los términos y condiciones para continuar al pago.');
+        await tx`update registrations set terms_accepted_at = ${t}, terms_version = ${TERMS_VERSION} where id = ${reg.id}`;
+        await tx`insert into audit_log (registration_id, action, detail) values (${reg.id}, 'terms_accepted', ${tx.json({ ip: clientIp(c), version: TERMS_VERSION })})`;
+      }
       const event = await getEvent(tx, reg.event_id);
 
       if (reg.status === 'draft') {
@@ -697,13 +730,29 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
         from registrations r
         where o.registration_id = r.id and o.status = 'pending' and o.scheduled_at <= ${t}
           and ((o.template like 'draft_%' and r.status <> 'draft') or (o.template like 'balance_%' and r.status <> 'reserved'))`;
+      // Ley 2300 de 2023: recordatorios y avisos solo dentro de la franja permitida y como máximo uno
+      // al día por número. Las confirmaciones de pago y los códigos pedidos por la persona salen siempre.
+      const open = inContactWindow(t);
+      const candidates = await tx`
+        select id, to_e164, template from notifications_outbox o
+        where status = 'pending' and scheduled_at <= ${t}
+          and (claimed_at is null or claimed_at < ${new Date(t.getTime() - 600_000)})
+          and (template = any(${TRANSACTIONAL_TEMPLATES}) or (${open} and not exists (
+            select 1 from notifications_outbox s
+            where s.to_e164 = o.to_e164 and s.id <> o.id and s.status <> 'cancelled'
+              and s.claimed_at >= ${atBogotaHour(t, 0)} and not (s.template = any(${TRANSACTIONAL_TEMPLATES})))))
+        order by scheduled_at limit ${limit} for update skip locked`;
+      const seen = new Set<string>();
+      const ids = candidates.filter((r: any) => {
+        if (TRANSACTIONAL_TEMPLATES.includes(r.template)) return true;
+        if (seen.has(r.to_e164)) return false;
+        seen.add(r.to_e164);
+        return true;
+      }).map((r: any) => r.id);
+      if (!ids.length) return [];
       return await tx`
         update notifications_outbox set attempts = attempts + 1, claimed_at = ${t}
-        where id in (
-          select id from notifications_outbox
-          where status = 'pending' and scheduled_at <= ${t}
-            and (claimed_at is null or claimed_at < ${new Date(t.getTime() - 600_000)})
-          order by scheduled_at limit ${limit} for update skip locked)
+        where id = any(${ids}::uuid[])
         returning id, to_e164, template, body`;
     });
     return c.json({
@@ -765,7 +814,7 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
         await enqueue(tx, {
           registrationId: r.id, to: p.whatsapp_e164, template: 'reservation_expired',
           body: templates.reservation_expired({ name: p.full_name, eventName: event.name, link: '' }),
-          scheduledAt: clampToSendWindow(t), dedupeKey: `expired:${r.id}`,
+          scheduledAt: nextContactSlot(t), dedupeKey: `expired:${r.id}`,
         });
         await tx`insert into audit_log (registration_id, action) values (${r.id}, 'reservation_expired')`;
       }
@@ -793,7 +842,17 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
     await sql`delete from rate_limits where bucket < ${Math.floor(t.getTime() / 1000 / 600) - 288} and key like '%:600'`;
     await sql`delete from rate_limits where bucket < ${Math.floor(t.getTime() / 1000 / 900) - 192} and key like '%:900'`;
     await sql`delete from rate_limits where bucket < ${Math.floor(t.getTime() / 1000 / 86400) - 2} and key like '%:86400'`;
-    return c.json({ expired_drafts: expiredDrafts, expired_reservations: expiredReservations, reconciled });
+
+    // Minimización: la EPS y el contacto de emergencia solo sirven para el día de la carrera.
+    // Se borran 30 días después del evento (Ley 1581 de 2012, art. 4, principio de finalidad).
+    const purged = await sql`
+      update registrations r
+      set form_data = r.form_data - 'eps' - 'emergency_name' - 'emergency_phone', updated_at = ${t}
+      from events e
+      where r.event_id = e.id and e.id = ${event.id} and ${t}::timestamptz > (e.event_date + ${RACE_DATA_DAYS}::int)::timestamptz
+        and (r.form_data ? 'eps' or r.form_data ? 'emergency_name' or r.form_data ? 'emergency_phone')
+      returning r.id`;
+    return c.json({ expired_drafts: expiredDrafts, expired_reservations: expiredReservations, reconciled, race_data_purged: purged.length });
   });
 
   // ---------- administración (Bearer ADMIN_API_KEY) ----------

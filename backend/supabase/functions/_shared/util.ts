@@ -79,12 +79,87 @@ export function atBogotaHour(d: Date, hour: number): Date {
   return new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate(), hour - BOGOTA_OFFSET_H, 0, 0));
 }
 
-/** Mueve un envío a la ventana 8:00–20:00 de Bogotá. */
-export function clampToSendWindow(d: Date): Date {
-  const h = toBogota(d).getUTCHours();
-  if (h < 8) return atBogotaHour(d, 8);
-  if (h >= 20) return atBogotaHour(new Date(d.getTime() + 24 * 3600_000), 8);
-  return d;
+/** "2027-03-28": día calendario en Bogotá. */
+export function bogotaDayKey(d: Date): string {
+  return toBogota(d).toISOString().slice(0, 10);
+}
+
+// ---------- Ley 2300 de 2023 ("Dejen de fregar") ----------
+// Cobranza y mensajes comerciales: lunes a viernes de 7:00 a 19:00 y sábados de 8:00 a 15:00;
+// nunca domingos ni festivos, y como máximo un contacto al día. La franja usada aquí es más corta
+// (8:00–18:00 y 8:00–14:00) para que la entrega de n8n, que tarda unos minutos, no quede por fuera.
+// Las confirmaciones de pago y lo que la persona pide (el código de acceso) no tienen esa limitación.
+export const CONTACT_HOURS = { weekday: [8, 18], saturday: [8, 14] } as const;
+
+/** Domingo de Pascua (algoritmo anónimo gregoriano), a medianoche UTC. */
+export function easterSunday(year: number): Date {
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100;
+  const d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+const holidayCache = new Map<number, Set<string>>();
+
+/**
+ * Festivos nacionales de Colombia como "AAAA-MM-DD": Ley 51 de 1983 (Ley Emiliani, que pasa varios
+ * al lunes siguiente) y Ley 2578 de 2026 (9 de julio, Virgen de Chiquinquirá, también trasladable).
+ */
+export function colombianHolidays(year: number): Set<string> {
+  const cached = holidayCache.get(year);
+  if (cached) return cached;
+  const DAY = 86_400_000;
+  const on = (m: number, d: number) => new Date(Date.UTC(year, m - 1, d));
+  const plus = (d: Date, n: number) => new Date(d.getTime() + n * DAY);
+  const nextMonday = (d: Date) => plus(d, (8 - d.getUTCDay()) % 7);
+  const key = (d: Date) => d.toISOString().slice(0, 10);
+  const out = new Set<string>();
+  for (const [m, d] of [[1, 1], [5, 1], [7, 20], [8, 7], [12, 8], [12, 25]]) out.add(key(on(m, d)));
+  const movable = [[1, 6], [3, 19], [6, 29], [8, 15], [10, 12], [11, 1], [11, 11]];
+  if (year >= 2026) movable.push([7, 9]);
+  for (const [m, d] of movable) out.add(key(nextMonday(on(m, d))));
+  const easter = easterSunday(year);
+  for (const n of [-3, -2, 43, 64, 71]) out.add(key(plus(easter, n))); // Jueves y Viernes Santo, Ascensión, Corpus, Sagrado Corazón
+  holidayCache.set(year, out);
+  return out;
+}
+
+export function isColombianHoliday(d: Date): boolean {
+  const b = toBogota(d);
+  return colombianHolidays(b.getUTCFullYear()).has(b.toISOString().slice(0, 10));
+}
+
+/** ¿Se puede enviar un mensaje de cobro o comercial en este instante? */
+export function inContactWindow(d: Date): boolean {
+  const b = toBogota(d);
+  const wd = b.getUTCDay();
+  if (wd === 0 || isColombianHoliday(d)) return false;
+  const [from, to] = wd === 6 ? CONTACT_HOURS.saturday : CONTACT_HOURS.weekday;
+  const h = b.getUTCHours() + b.getUTCMinutes() / 60;
+  return h >= from && h < to;
+}
+
+/** Primer instante permitido a partir de d (d incluido). */
+export function nextContactSlot(d: Date): Date {
+  let cur = d;
+  for (let i = 0; i < 40; i++) {
+    if (inContactWindow(cur)) return cur;
+    const b = toBogota(cur);
+    const wd = b.getUTCDay();
+    const from = (wd === 6 ? CONTACT_HOURS.saturday : CONTACT_HOURS.weekday)[0];
+    if (wd !== 0 && !isColombianHoliday(cur) && b.getUTCHours() < from) return atBogotaHour(cur, from);
+    cur = atBogotaHour(addDays(cur, 1), 0);
+  }
+  return cur;
+}
+
+/** El día de d, o el día permitido anterior más cercano, a la hora dada: para avisos que no deben llegar tarde. */
+export function contactDayOnOrBefore(d: Date, hour: number): Date {
+  let cur = atBogotaHour(d, hour);
+  for (let i = 0; i < 40 && !inContactWindow(cur); i++) cur = atBogotaHour(addDays(cur, -1), hour);
+  return cur;
 }
 
 export function addHours(d: Date, h: number): Date {

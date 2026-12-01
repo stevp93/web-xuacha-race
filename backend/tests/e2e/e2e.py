@@ -178,6 +178,12 @@ def pay(page, outcome='approve', expect_amount=None):
     page.wait_for_url(re.compile(r'/resultado\.html\?id='), timeout=20000)
 
 
+def click_pay(page):
+    if not page.is_checked('#terms'):
+        page.check('#terms')
+    page.click('#pay-btn')
+
+
 def result_title(page, timeout=40000):
     page.wait_for_selector('#spinner[hidden]', state='attached', timeout=timeout)
     return page.text_content('#title'), page.text_content('#tag')
@@ -190,7 +196,7 @@ def sitio_publico(run):
     for mobile in (False, True):
         ctx = run.context(mobile=mobile)
         page = ctx.new_page()
-        for path in ['index.html', 'recorrido.html', 'experiencia.html', 'info.html']:
+        for path in ['index.html', 'recorrido.html', 'experiencia.html', 'info.html', 'privacidad.html', 'terminos.html']:
             page.goto(f'{SITE}/{path}', wait_until='networkidle')
             page.wait_for_timeout(500)
             page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
@@ -239,7 +245,7 @@ def pago_completo_con_codigo_por_enlace(run):
     page.wait_for_selector('#view-pago:not([hidden])')
     page.check('input[name=plan][value=full]')
     assert 'pagar $99.000' in page.text_content('#pay-btn').lower(), repr(page.text_content('#pay-btn'))
-    page.click('#pay-btn')
+    click_pay(page)
     pay(page, 'approve', 9_900_000)
     title, tag = result_title(page)
     assert title == 'Pago recibido', title
@@ -249,8 +255,12 @@ def pago_completo_con_codigo_por_enlace(run):
     page.fill('#emergency_name', 'Contacto Prueba')
     page.fill('#emergency_phone', '3001112233')
     page.fill('#eps', 'Sura')
+    page.click('#extra button')  # sin la autorización del dato sensible no se guarda
+    page.wait_for_function('() => /autorización/.test(document.getElementById("extra-msg").textContent)')
+    page.check('#eps_consent')
     page.click('#extra button')
     page.wait_for_function('() => document.getElementById("extra-msg").textContent === "Datos guardados."')
+    assert sql(f"select r.sensitive_consent_at is not null, r.terms_version from registrations r join participants p on p.id = r.participant_id where p.doc_number = '{p['doc_number']}' and r.status = 'paid'")[0] == ['t', '2026-11-20']
     assert sql(f"select redeemed_count from promo_codes where code = 'E2E10'")[0][0] == '1'
     msgs = messages_for(p['doc_number'], 'paid_full')
     assert msgs and link_token(msgs[0][1]), 'no se encoló la confirmación con enlace'
@@ -286,7 +296,7 @@ def reserva_y_saldo(run):
     assert overflow(page) <= 0
     page.check('input[name=plan][value=split]')
     assert 'pagar $55.000' in page.text_content('#pay-btn').lower(), page.text_content('#pay-btn')
-    page.click('#pay-btn')
+    click_pay(page)
     pay(page, 'approve', 5_500_000)
     title, _ = result_title(page)
     assert title == 'Reserva recibida', title
@@ -316,13 +326,13 @@ def pago_rechazado_y_reintento(run):
     choose_race(page)
     page.click('#view-carrera button[type=submit]')
     page.wait_for_selector('#view-pago:not([hidden])')
-    page.click('#pay-btn')
+    click_pay(page)
     pay(page, 'decline')
     title, _ = result_title(page)
     assert title == 'El pago no se completó', title
     page.click('#cta')
     page.wait_for_selector('#view-pago:not([hidden])', timeout=15000)
-    page.click('#pay-btn')
+    click_pay(page)
     pay(page, 'approve', 11_000_000)
     title, _ = result_title(page)
     assert title == 'Pago recibido', title
@@ -340,7 +350,7 @@ def pago_pendiente_que_se_aprueba_despues(run):
     choose_race(page)
     page.click('#view-carrera button[type=submit]')
     page.wait_for_selector('#view-pago:not([hidden])')
-    page.click('#pay-btn')
+    click_pay(page)
     pay(page, 'pending')
     txid = page.url.split('id=')[1].split('&')[0]
     page.wait_for_timeout(3500)
@@ -426,7 +436,7 @@ def pasarela_sin_configurar_muestra_el_motivo(run):
     choose_race(page)
     page.click('#view-carrera button[type=submit]')
     page.wait_for_selector('#view-pago:not([hidden])')
-    page.click('#pay-btn')
+    click_pay(page)
     page.wait_for_selector('#alert:not([hidden])', timeout=15000)
     msg = page.text_content('#alert')
     assert 'no está habilitado' in msg, f'mensaje mostrado: "{msg}"'
@@ -554,11 +564,11 @@ def codigo_agotado_al_pagar_vuelve_al_paso_dos(run):
     choose_race(page)
     page.fill('#promo', 'ULTIMO-E2E'); page.click('#promo-apply')
     page.wait_for_function('() => /Código aplicado/.test(document.getElementById("promo-msg").textContent)')
-    st, co, _ = api('POST', '/registrations/me/checkout', {}, other)
+    st, co, _ = api('POST', '/registrations/me/checkout', {'accept_terms': True}, other)
     http('POST', MOCK + '/control/webhook', {'tx': {'id': 'l-' + uuid.uuid4().hex[:8], 'reference': co['reference'], 'amount_in_cents': co['amount_in_cents'], 'currency': 'COP', 'status': 'APPROVED', 'payment_method_type': 'CARD'}})
     page.click('#view-carrera button[type=submit]')
     page.wait_for_selector('#view-pago:not([hidden])')
-    page.click('#pay-btn')
+    click_pay(page)
     page.wait_for_selector('#view-carrera:not([hidden])', timeout=15000)
     page.wait_for_selector('#alert:not([hidden])')
     assert 'ULTIMO-E2E' in page.text_content('#alert'), page.text_content('#alert')
@@ -576,7 +586,7 @@ def pago_tardio_sobre_inscripcion_vencida(run):
     tok = res['resume_token']
     api('PATCH', '/registrations/me', {'distance': '25K', 'category': 'Masculino'}, tok)
     api('PUT', '/registrations/me/plan', {'plan': 'full'}, tok)
-    st, co, _ = api('POST', '/registrations/me/checkout', {}, tok)
+    st, co, _ = api('POST', '/registrations/me/checkout', {'accept_terms': True}, tok)
     sql(f"update registrations set status = 'expired' where short_id = '{res['registration']['short_id']}'")
     tx = {'id': 't-' + uuid.uuid4().hex[:10], 'reference': co['reference'], 'amount_in_cents': co['amount_in_cents'], 'currency': 'COP', 'status': 'APPROVED', 'payment_method_type': 'CARD'}
     st, out, _ = http('POST', MOCK + '/control/webhook', {'tx': tx})
@@ -625,10 +635,10 @@ def un_solo_uso_no_se_puede_pagar_dos_veces(run):
         assert st == 200 and r['discount_cents'] == 2_200_000, r
         api('PUT', '/registrations/me/plan', {'plan': 'full'}, tok)
         toks.append(tok)
-    st, co, _ = api('POST', '/registrations/me/checkout', {}, toks[0])
+    st, co, _ = api('POST', '/registrations/me/checkout', {'accept_terms': True}, toks[0])
     tx = {'id': 'u-' + uuid.uuid4().hex[:10], 'reference': co['reference'], 'amount_in_cents': co['amount_in_cents'], 'currency': 'COP', 'status': 'APPROVED', 'payment_method_type': 'CARD'}
     http('POST', MOCK + '/control/webhook', {'tx': tx})
-    st, co2, _ = api('POST', '/registrations/me/checkout', {}, toks[1])
+    st, co2, _ = api('POST', '/registrations/me/checkout', {'accept_terms': True}, toks[1])
     if st == 201:
         finding('media', 'Código de un solo uso agotado se sigue cobrando con descuento',
                 'Si dos personas aplican el mismo código y una paga, la otra todavía puede abrir el pago con el descuento (queda como uso extra).')
@@ -644,7 +654,7 @@ def codigo_desactivado_no_se_cobra(run):
     api('PATCH', '/registrations/me', {'distance': '40K', 'category': 'Open Masculino (18-29)', 'promo_code': 'APAGAR-E2E'}, tok)
     api('PUT', '/registrations/me/plan', {'plan': 'full'}, tok)
     admin('POST', '/admin/promo-codes', {'code': 'APAGAR-E2E', 'type': 'percent', 'value': 30, 'active': False})
-    st, co, _ = api('POST', '/registrations/me/checkout', {}, tok)
+    st, co, _ = api('POST', '/registrations/me/checkout', {'accept_terms': True}, tok)
     if st == 201:
         finding('media', 'Código apagado se sigue aplicando al pagar', 'Desactivar un código no afecta a quien ya lo había aplicado: el pago se abre con el descuento.')
 
@@ -655,7 +665,7 @@ def webhook_firma_monto_y_repeticion(run):
     tok = res['resume_token']
     api('PATCH', '/registrations/me', {'distance': '25K', 'category': 'Femenino'}, tok)
     api('PUT', '/registrations/me/plan', {'plan': 'full'}, tok)
-    st, co, _ = api('POST', '/registrations/me/checkout', {}, tok)
+    st, co, _ = api('POST', '/registrations/me/checkout', {'accept_terms': True}, tok)
     tx = {'id': 'w-' + uuid.uuid4().hex[:10], 'reference': co['reference'], 'amount_in_cents': co['amount_in_cents'], 'currency': 'COP', 'status': 'APPROVED', 'payment_method_type': 'CARD'}
     st, out, _ = http('POST', MOCK + '/control/webhook', {'tx': tx, 'tamper': True})
     assert out['status'] == 401, f'evento alterado aceptado: {out}'
@@ -695,6 +705,140 @@ def robustez_de_la_api(run):
     st, out, _ = admin('POST', '/admin/promo-codes', {'code': 'MAL-E2E', 'type': 'percent', 'value': 5, 'per_document_limit': 'x'})
     if st >= 500:
         finding('baja', 'Datos inválidos del panel dan 500', 'per_document_limit no numérico no se valida.')
+
+
+@test
+def cookies_y_analitica(run):
+    ctx = run.context()
+    hits = []
+    ctx.on('request', lambda r: re.search(r'googletagmanager\.com|clarity\.ms', r.url) and hits.append(r.url))
+    page = ctx.new_page()
+    page.goto(f'{SITE}/info.html', wait_until='networkidle')
+    page.wait_for_selector('.cookies.on', timeout=8000)
+    page.wait_for_timeout(4500)
+    assert not hits, f'la analítica se cargó sin permiso: {hits[:2]}'
+    page.click('.cookies [data-ck=none]')
+    page.reload(wait_until='networkidle')
+    page.wait_for_timeout(4500)
+    assert not hits and not page.query_selector('.cookies'), 'con «Solo necesarias» no debe haber analítica ni aviso'
+    page.click('.legalbar [data-cookies]')
+    page.wait_for_selector('.cookies.on')
+    assert 'rechazada' in page.text_content('.cookies .ck-now')
+    page.click('.cookies [data-ck=all]')
+    page.wait_for_timeout(5000)
+    assert hits, 'tras aceptar debe cargarse la analítica'
+    # En la portada el aviso no tapa la película: aparece al pasarla.
+    fresh = run.context()
+    home = fresh.new_page()
+    home.goto(f'{SITE}/index.html', wait_until='networkidle')
+    home.wait_for_timeout(2500)
+    assert not home.query_selector('.cookies'), 'el aviso no debe tapar la película de la portada'
+    home.evaluate("window.scrollTo(0, document.querySelector('.film').offsetTop + document.querySelector('.film').offsetHeight)")
+    home.wait_for_selector('.cookies.on', timeout=5000)
+    pad = home.evaluate("parseInt(getComputedStyle(document.body).paddingBottom)")
+    assert pad > 100, f'el aviso debe reservar su alto al final de la página ({pad})'
+    fresh.close()
+    # Las páginas con datos personales nunca la cargan, aunque se haya aceptado.
+    hits.clear()
+    page.goto(f'{SITE}/inscripcion.html', wait_until='networkidle')
+    page.wait_for_timeout(2500)
+    assert not hits, f'analítica en la página de inscripción: {hits[:2]}'
+    ctx.close()
+
+
+@test
+def paginas_legales(run):
+    for mobile in (False, True):
+        ctx = run.context(mobile=mobile)
+        page = ctx.new_page()
+        for path, must in [('privacidad.html', ['responsable', 'datos', 'finalidades', 'sensibles', 'menores', 'derechos', 'procedimiento', 'cookies', 'conservacion']),
+                           ('terminos.html', ['organizador', 'precio', 'pago-seguro', 'retracto', 'reversion', 'pqr'])]:
+            page.goto(f'{SITE}/{path}', wait_until='networkidle')
+            for sid in must:
+                assert page.query_selector(f'.doc section#{sid}'), f'{path}: falta la sección {sid}'
+                assert page.query_selector(f'.toc a[href="#{sid}"]'), f'{path}: el índice no enlaza {sid}'
+            assert 'No captamos datos de pago' in page.text_content('.doc')
+            assert page.query_selector('.legalbar a[href="https://www.sic.gov.co"]'), 'falta el enlace a la SIC'
+            assert overflow(page) <= 0, f'{path} desborda ({overflow(page)} px, móvil={mobile})'
+            # Ningún texto se sale de su caja en la tarjeta de identidad.
+            wide = page.evaluate('() => [...document.querySelectorAll(".idcard dd, .doc h2, .toc a")].filter(e => e.scrollWidth > e.clientWidth + 1).length')
+            assert wide == 0, f'{path}: {wide} elementos con texto desbordado (móvil={mobile})'
+        ctx.close()
+
+
+@test
+def formulario_avisos_legales(run):
+    ctx = run.context(mobile=True)
+    page = ctx.new_page()
+    page.goto(f'{SITE}/inscripcion.html')
+    page.wait_for_selector('#view-datos:not([hidden])', timeout=15000)
+    opts = page.eval_on_selector_all('#doc_type option, #rec_doc_type option', 'os => os.map(o => o.value)')
+    assert 'TI' not in opts, opts
+    assert page.query_selector('.check a[href="privacidad.html"]'), 'la autorización no enlaza la política'
+    assert page.query_selector('#privacy-notice'), 'falta el aviso de privacidad junto a la autorización'
+    st, out, _ = api('POST', '/registrations', dict(person(), doc_type='TI', consent=True))
+    assert st == 422 and out['error']['code'] == 'ADULTS_ONLY', out
+    p = person()
+    fill_datos(page, p)
+    choose_race(page, '25K', 1)
+    page.click('#view-carrera button[type=submit]')
+    page.wait_for_selector('#view-pago:not([hidden])')
+    assert 'No captamos datos de pago' in page.text_content('.paynote')
+    page.click('#pay-btn')  # sin aceptar los términos
+    page.wait_for_selector('#alert:not([hidden])')
+    assert 'términos' in page.text_content('#alert').lower(), page.text_content('#alert')
+    assert 'localhost:8799' not in page.url
+    assert overflow(page) <= 0, overflow(page)
+    tok = page.evaluate("() => localStorage.getItem('xr_token')")
+    api('PUT', '/registrations/me/plan', {'plan': 'full'}, tok)
+    st, out, _ = api('POST', '/registrations/me/checkout', {}, tok)
+    assert st == 422 and out['error']['code'] == 'TERMS_REQUIRED', out
+    assert not ctx.errors, ctx.errors
+    ctx.close()
+
+
+@test
+def capturas_de_los_avisos_legales(run):
+    for mobile in (False, True):
+        tag = 'movil' if mobile else 'escritorio'
+        ctx = run.context(mobile=mobile)
+        page = ctx.new_page()
+        page.goto(f'{SITE}/info.html', wait_until='networkidle')
+        page.wait_for_selector('.cookies.on', timeout=8000)
+        page.wait_for_timeout(700)
+        page.screenshot(path=f'{SHOTS}/cookies_{tag}.png')
+        page.click('.cookies [data-ck=none]')
+        for path in ('privacidad', 'terminos'):
+            page.goto(f'{SITE}/{path}.html', wait_until='networkidle')
+            page.screenshot(path=f'{SHOTS}/{path}_{tag}.png')
+            page.click('.toc a[href="#retracto"]' if path == 'terminos' else '.toc a[href="#datos"]')
+            page.wait_for_timeout(900)
+            page.screenshot(path=f'{SHOTS}/{path}_{tag}_seccion.png')
+        page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
+        page.wait_for_timeout(600)
+        page.screenshot(path=f'{SHOTS}/pie_legal_{tag}.png')
+        p = person()
+        page.goto(f'{SITE}/inscripcion.html')
+        page.wait_for_selector('#view-datos:not([hidden])', timeout=15000)
+        page.screenshot(path=f'{SHOTS}/paso1_autorizacion_{tag}.png', full_page=True)
+        fill_datos(page, p)
+        choose_race(page, '40K', 1)
+        page.click('#view-carrera button[type=submit]')
+        page.wait_for_selector('#view-pago:not([hidden])')
+        page.screenshot(path=f'{SHOTS}/paso3_terminos_{tag}.png', full_page=True)
+        click_pay(page)
+        pay(page, 'approve')
+        result_title(page)
+        page.click('#cta')
+        page.wait_for_selector('#view-estado:not([hidden])')
+        page.fill('#eps', 'Sura')
+        page.click('#extra button')
+        page.wait_for_timeout(400)
+        page.locator('#extra').scroll_into_view_if_needed()
+        page.screenshot(path=f'{SHOTS}/estado_eps_{tag}.png', full_page=True)
+        assert overflow(page) <= 0
+        assert not ctx.errors, ctx.errors
+        ctx.close()
 
 
 def main():

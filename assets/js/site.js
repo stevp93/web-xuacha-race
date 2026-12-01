@@ -288,5 +288,110 @@
       if (a) W.gtag('event', a.getAttribute('data-track'), { event_category: 'engagement', page: location.pathname });
     });
   };
-  if ('requestIdleCallback' in W) requestIdleCallback(loadAnalytics, { timeout: 4000 }); else setTimeout(loadAnalytics, 3000);
+
+  // ---------- cookies: la analítica se carga solo con permiso ----------
+  // Google Analytics y Clarity recogen datos de navegación; antes de cargarlos se pide autorización
+  // (Ley 1581 de 2012). La elección se guarda en este navegador y se cambia con el botón «Cookies».
+  var CK = 'xr_cookies', CK_V = 1, analyticsOn = false, banner = null;
+  var getChoice = function () {
+    try { var v = JSON.parse(W.localStorage.getItem(CK) || 'null'); return v && v.v === CK_V ? v.c : null; } catch (e) { return null; }
+  };
+  var setChoice = function (c) {
+    try { W.localStorage.setItem(CK, JSON.stringify({ c: c, v: CK_V, at: new Date().toISOString() })); } catch (e) { /* sin almacenamiento: se pregunta en cada visita */ }
+  };
+  var startAnalytics = function () {
+    if (analyticsOn) return;
+    analyticsOn = true;
+    if ('requestIdleCallback' in W) requestIdleCallback(loadAnalytics, { timeout: 4000 }); else setTimeout(loadAnalytics, 1500);
+  };
+  var dropAnalyticsCookies = function () {
+    var host = location.hostname.replace(/^www\./, '');
+    d.cookie.split(';').forEach(function (c) {
+      var n = c.split('=')[0].trim();
+      if (!/^(_ga|_gid|_gat|_clck|_clsk|CLID|ANONCHK|MR|MUID|SM)/.test(n)) return;
+      ['', '; domain=' + location.hostname, '; domain=.' + host].forEach(function (dm) { d.cookie = n + '=; Max-Age=0; path=/' + dm; });
+    });
+  };
+  // Mientras el aviso está abierto se reserva su alto al final de la página y en el desplazamiento por
+  // teclado: todo el contenido sigue alcanzable y ningún elemento enfocado queda debajo del aviso.
+  var reserve = function (px) {
+    d.documentElement.style.scrollPaddingBottom = px ? px + 'px' : '';
+    d.body.style.paddingBottom = px ? px + 'px' : '';
+  };
+  var closeBanner = function () {
+    if (!banner) return;
+    var b = banner; banner = null;
+    b.classList.remove('on');
+    reserve(0);
+    setTimeout(function () { b.remove(); }, 450);
+  };
+  var openBanner = function (byUser) {
+    if (banner) return;
+    var now = getChoice();
+    banner = d.createElement('section');
+    banner.className = 'cookies';
+    banner.setAttribute('role', 'dialog');
+    banner.setAttribute('aria-labelledby', 'ck-title');
+    banner.innerHTML = '<p class="ck-eyebrow">Cookies</p>' +
+      '<h2 id="ck-title">¿Medimos tu visita?</h2>' +
+      '<p>Con tu permiso usamos Google Analytics y Microsoft Clarity para saber qué páginas se visitan y mejorar el sitio. Si no, solo usamos lo necesario para que la web funcione. <a href="privacidad.html#cookies">Más información</a></p>' +
+      '<div class="ck-actions"><button type="button" class="btn btn-primary btn-sm" data-ck="all">Aceptar</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" data-ck="none">Rechazar</button></div>' +
+      (now ? '<p class="ck-now">Elección actual: ' + (now === 'all' ? 'analítica aceptada' : 'analítica rechazada') + '.</p>' : '');
+    d.body.appendChild(banner);
+    requestAnimationFrame(function () {
+      if (!banner) return;
+      banner.classList.add('on');
+      reserve(banner.offsetHeight + 24);
+    });
+    banner.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-ck]');
+      if (!b) return;
+      var c = b.getAttribute('data-ck'), before = getChoice();
+      setChoice(c);
+      closeBanner();
+      if (c === 'all') startAnalytics();
+      else if (analyticsOn || before === 'all') { dropAnalyticsCookies(); location.reload(); }
+    });
+    banner.addEventListener('keydown', function (e) { if (e.key === 'Escape' && byUser) closeBanner(); });
+    if (byUser) banner.querySelector('button').focus();
+  };
+  var choice = getChoice();
+  if (choice === 'all') startAnalytics();
+  else if (!choice) {
+    // En la portada el aviso espera a que pase la película, para no tapar el logo ni el contador.
+    var film = $('.film');
+    if (!film) setTimeout(function () { openBanner(false); }, 1200);
+    else {
+      var afterFilm = function () {
+        if (film.getBoundingClientRect().bottom > W.innerHeight * 0.5) return;
+        W.removeEventListener('scroll', afterFilm);
+        openBanner(false);
+      };
+      W.addEventListener('scroll', afterFilm, { passive: true });
+      afterFilm();
+    }
+  }
+  d.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('[data-cookies]');
+    if (t) { e.preventDefault(); openBanner(true); }
+  });
+
+  // ---------- páginas legales: índice que sigue la lectura ----------
+  var tocLinks = $$('.toc a');
+  if (tocLinks.length && 'IntersectionObserver' in W) {
+    var mark = function (id) {
+      tocLinks.forEach(function (a) {
+        var on = a.getAttribute('href') === '#' + id;
+        if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
+        if (on && a.parentNode.parentNode.scrollWidth > a.parentNode.parentNode.clientWidth) {
+          a.parentNode.parentNode.scrollTo({ left: a.parentNode.offsetLeft - 20, behavior: reduce ? 'auto' : 'smooth' });
+        }
+      });
+    };
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) { if (en.isIntersecting) mark(en.target.id); });
+    }, { rootMargin: '-30% 0px -60% 0px' });
+    $$('.doc section[id]').forEach(function (s) { io.observe(s); });
+  }
 })();

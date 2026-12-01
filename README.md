@@ -7,13 +7,14 @@ Desarrollo: [SP Automatizaciones](https://stevp93.github.io/SP-AUTOMATIZACIONES-
 
 ---
 
-## Estado (20 de noviembre de 2026)
+## Estado (30 de noviembre de 2026)
 
 | Parte | Estado |
 | --- | --- |
-| Sitio público (4 páginas) | Listo y publicado con este commit |
+| Sitio público (4 páginas y 2 legales) | Listo y publicado |
 | Formulario de inscripción, resultado y panel de administración | Listos; inscripciones **cerradas** |
-| Seguridad | Auditado el 20 de noviembre de 2026: 37 pruebas de integración y 21 de extremo a extremo ([`CHANGELOG.md`](CHANGELOG.md)) |
+| Seguridad | Auditado el 20 y el 30 de noviembre de 2026, incluida prueba de inyección SQL con sqlmap: 47 pruebas de integración y 25 de extremo a extremo ([`CHANGELOG.md`](CHANGELOG.md)) |
+| Avisos legales | Política de datos (`privacidad.html`), términos (`terminos.html`), aviso de cookies y avisos en el formulario. **Faltan los datos del responsable** (NIT o cédula, domicilio y dirección) en `ORG` de `tools/generar_paginas.py` |
 | API de cobro en Supabase | Desplegada y probada; sin llaves de pasarela |
 | **Plataforma de pagos** | **Pendiente de definir.** Hay un adaptador de Wompi implementado; ver [`backend/README.md`](backend/README.md) |
 | Fecha de la edición 2027 | Domingo 18 de abril de 2027 · salida en la Unidad Deportiva Centro Cívico |
@@ -142,7 +143,10 @@ Antes de abrir inscripciones falta:
    adaptador implementado.
 2. Configurar `ADMIN_API_KEY` e `INTERNAL_API_KEY` en Supabase.
 3. Cargar fecha, valores y plan de cuotas de 2027 y abrir inscripciones.
-4. Actualizar el prompt del agente de WhatsApp (`system_prompt_agente_whatsapp.md`), que todavía
+4. Completar los datos del responsable en `ORG` (`tools/generar_paginas.py`) y regenerar las páginas.
+   Si cambian la política o los términos, subir `LEGAL_VERSION` y, con el mismo valor,
+   `POLICY_VERSION` y `TERMS_VERSION` en `backend/supabase/functions/_shared/app.ts`.
+5. Actualizar el prompt del agente de WhatsApp (`system_prompt_agente_whatsapp.md`), que todavía
    corresponde a 2026.
 
 ## Historial

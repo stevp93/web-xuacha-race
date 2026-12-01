@@ -232,6 +232,22 @@ Auditoría y pruebas de extremo a extremo del 20 de noviembre de 2026 (detalle e
 - **Navegador**: inscripción, resultado y panel con política de seguridad de contenido (CSP)
   sin scripts en línea; el CSV del panel neutraliza fórmulas (`=`, `+`, `-`, `@`).
 
+### Normas y consentimientos (30 de noviembre de 2026)
+
+- **Inyección SQL**: consultas parametrizadas en todas las rutas; verificado además con sqlmap
+  (12 rutas, 44 parámetros, ninguno inyectable). Ver `CHANGELOG.md`.
+- **Autorización de datos**: `POST /registrations` exige `consent: true` y guarda fecha y versión
+  (`participants.consent_at`, `consent_version`). No admite tarjeta de identidad (`ADULTS_ONLY`).
+- **Términos**: el primer `POST /registrations/me/checkout` exige `accept_terms: true`
+  (`TERMS_REQUIRED`) y guarda `registrations.terms_accepted_at` y `terms_version`.
+- **EPS (dato sensible)**: `PATCH /registrations/me` con `form_data.eps` exige
+  `sensitive_consent: true` la primera vez (`SENSITIVE_CONSENT_REQUIRED`). El cron borra la EPS y
+  el contacto de emergencia 30 días después del evento (`RACE_DATA_DAYS`).
+- **Ley 2300 de 2023**: `GET /internal/outbox/due` solo entrega recordatorios y avisos dentro de la
+  franja (lunes a viernes 8:00–18:00, sábados 8:00–14:00, sin domingos ni festivos) y uno al día
+  por número; las confirmaciones de pago y los códigos (`TRANSACTIONAL_TEMPLATES`) salen siempre.
+  Festivos en `colombianHolidays()` de `_shared/util.ts`.
+
 ## Pendiente de validar con cuentas reales
 
 - Orden de `expiration-time` dentro de la firma de integridad (`_shared/wompi.ts`): si el

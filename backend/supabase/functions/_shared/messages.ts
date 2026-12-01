@@ -1,7 +1,7 @@
 // Plantillas de WhatsApp y cola de salida (outbox).
 // La API escribe el texto final; n8n solo entrega.
 
-import { addDays, addHours, atBogotaHour, clampToSendWindow, formatCop, formatDateBogota } from './util.ts';
+import { addDays, addHours, bogotaDayKey, contactDayOnOrBefore, formatCop, formatDateBogota, nextContactSlot } from './util.ts';
 
 type Ctx = { name: string; eventName: string; link: string };
 
@@ -52,15 +52,28 @@ export async function cancelPending(tx: any, registrationId: string, prefixes: s
   }
 }
 
-/** Recordatorios del saldo: 7, 3 y 1 día antes, el día del vencimiento y 24 h después. */
+/**
+ * Mensajes que confirman una transacción o que la persona pidió (su código de acceso). La Ley 2300
+ * de 2023 (art. 8) no les aplica la franja horaria; todos los demás se entregan solo dentro de ella.
+ */
+export const TRANSACTIONAL_TEMPLATES = ['otp', 'reserved', 'paid_full', 'payment_failed'];
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Recordatorios del saldo: 7, 3 y 1 día antes, el día del vencimiento y 24 h después. Cumplen la
+ * franja de la Ley 2300 de 2023 y llegan como máximo uno por día: un aviso previo que cae en domingo
+ * o festivo se adelanta al día permitido anterior (nunca después del vencimiento) y, si dos quedan el
+ * mismo día, se conserva el más cercano al vencimiento con los días restantes ya recalculados.
+ */
 export function balanceSchedule(now: Date, due: Date): { key: string; at: Date; daysLeft: number }[] {
-  const nine = (d: Date) => atBogotaHour(d, 9);
-  const plan = [
-    { key: 'd7', at: nine(addDays(due, -7)), daysLeft: 7 },
-    { key: 'd3', at: nine(addDays(due, -3)), daysLeft: 3 },
-    { key: 'd1', at: nine(addDays(due, -1)), daysLeft: 1 },
-    { key: 'd0', at: nine(due), daysLeft: 0 },
-    { key: 'overdue', at: clampToSendWindow(addHours(due, 24)), daysLeft: -1 },
-  ];
-  return plan.filter((p) => p.at.getTime() > now.getTime());
+  const dueDay = Date.parse(bogotaDayKey(due));
+  const plan: { key: string; at: Date; daysLeft: number }[] = [7, 3, 1, 0].map((n) => {
+    const at = contactDayOnOrBefore(addDays(due, -n), 9);
+    return { key: `d${n}`, at, daysLeft: Math.round((dueDay - Date.parse(bogotaDayKey(at))) / DAY_MS) };
+  });
+  plan.push({ key: 'overdue', at: nextContactSlot(addHours(due, 24)), daysLeft: -1 });
+  const byDay = new Map<string, { key: string; at: Date; daysLeft: number }>();
+  for (const p of plan) byDay.set(bogotaDayKey(p.at), p);
+  return [...byDay.values()].filter((p) => p.at.getTime() > now.getTime());
 }
