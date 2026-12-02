@@ -1,5 +1,20 @@
 # Cambios
 
+## 2027.8 · 2 de diciembre de 2026 · cesión del cupo desde el panel
+
+Pruebas: 64 de integración (2 nuevas) y 34 de extremo a extremo (1 nueva). Función `api` versión 12
+(huella `608f6e3802ae5bb9`).
+
+- **Cesión del cupo** pedida por correo: en el detalle de una inscripción reservada o pagada, la
+  organización escribe los datos del nuevo corredor, el motivo y confirma que este envió por correo
+  su autorización de datos y su aceptación del reglamento y los términos. La categoría se asigna
+  con los datos del nuevo corredor, el titular anterior pierde el acceso, su contacto de emergencia
+  y su EPS no pasan al nuevo, y los dos reciben aviso por WhatsApp; los recordatorios del saldo
+  pasan al nuevo número. Borrar los datos de prueba elimina también al titular anterior de una
+  cesión de prueba.
+- Reglamento (y PDF): cómo se pide la cesión y qué datos debe traer el correo. Política de datos:
+  los datos de quien recibe un cupo llegan por correo con su autorización.
+
 ## 2027.7 · 2 de diciembre de 2026 · categoría por fecha de nacimiento y códigos desde el panel
 
 Pruebas: 62 de integración (5 nuevas) y 33 de extremo a extremo (3 nuevas). Migración

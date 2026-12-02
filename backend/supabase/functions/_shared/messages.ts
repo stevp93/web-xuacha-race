@@ -41,6 +41,15 @@ export const templates = {
     `Hola ${first(c.name)}, tu pago para *${c.eventName}* no fue aprobado. No se hizo ningún cobro.\n\nPuedes intentarlo de nuevo aquí:\n${c.link}`,
   reservation_expired: (c: Ctx) =>
     `Hola ${first(c.name)}, el plazo para pagar el saldo de tu inscripción a *${c.eventName}* terminó y el cupo fue liberado. Según los términos de inscripción, el valor pagado no es reembolsable. Si necesitas ayuda, responde este mensaje.`,
+  // Cesión del cupo pedida por correo: al nuevo titular y al anterior.
+  transfer_received: (c: Ctx, category: string | null, balance: number | null, due: Date | null) =>
+    `Hola ${first(c.name)}, la organización de *${c.eventName}* te asignó el cupo que te cedieron.` +
+    (category ? `\n\nCategoría: *${category}*` : '') +
+    (balance && due ? `\nSaldo pendiente: *${formatCop(balance)}*, hasta el *${formatDateBogota(due)}*` : '') +
+    `\n\nRevisa tus datos y completa tu inscripción aquí:\n${c.link}`,
+  transfer_done: (c: Ctx) =>
+    `Hola ${first(c.name)}, hicimos la cesión de tu cupo en *${c.eventName}* que pediste por correo. ` +
+    `Desde ahora la inscripción es de la persona que indicaste y tus enlaces anteriores ya no funcionan.`,
   otp: (code: string, eventName: string) =>
     `Tu código para retomar la inscripción a *${eventName}* es *${code}*. Vence en 10 minutos. Si no lo pediste, ignora este mensaje.`,
 };
@@ -74,7 +83,7 @@ export async function cancelPending(tx: any, registrationId: string, prefixes: s
  * Mensajes que confirman una transacción o que la persona pidió (su código de acceso). La Ley 2300
  * de 2023 (art. 8) no les aplica la franja horaria; todos los demás se entregan solo dentro de ella.
  */
-export const TRANSACTIONAL_TEMPLATES = ['otp', 'reserved', 'paid_full', 'payment_failed'];
+export const TRANSACTIONAL_TEMPLATES = ['otp', 'reserved', 'paid_full', 'payment_failed', 'transfer_received', 'transfer_done'];
 
 const DAY_MS = 86_400_000;
 

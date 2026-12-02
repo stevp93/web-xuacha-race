@@ -3,10 +3,10 @@
 
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { getEvent, rateLimit } from './db.ts';
+import { getEvent, mintLinkToken, rateLimit } from './db.ts';
 import { assignCategory, categoryAge, checkBirthData, isoDay } from './categories.ts';
 import { cancelPending, enqueue, templates, TRANSACTIONAL_TEMPLATES } from './messages.ts';
-import { applyTransactionUpdate } from './payments.ts';
+import { applyTransactionUpdate, enqueueBalanceReminders } from './payments.ts';
 import { computeDiscount, splitAmounts } from './pricing.ts';
 import {
   addDays, addHours, ApiError, atBogotaHour, formatCop, inContactWindow, nextContactSlot, normalizePhone, otp6, randomToken, safeEqual,
@@ -290,6 +290,23 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
     }
   }
 
+  // Datos de una persona que se inscribe o recibe un cupo cedido. Lanza 422 con el primer problema.
+  function parsePerson(body: any, t: Date) {
+    const fullName = String(body.full_name ?? '').normalize('NFC').trim().replace(/\s+/g, ' ');
+    const docType = String(body.doc_type ?? '').toUpperCase();
+    const docNumber = String(body.doc_number ?? '').trim().toUpperCase();
+    const email = String(body.email ?? '').trim().toLowerCase();
+    if (fullName.length < 5 || fullName.length > 120 || !fullName.includes(' ')) throw bad('Escribe nombre y apellido');
+    if (!NAME_RE.test(fullName)) throw bad('Escribe tu nombre solo con letras, sin números ni símbolos');
+    if (docType === 'TI') throw new ApiError(422, 'ADULTS_ONLY', 'XUACHA RACE es solo para mayores de edad');
+    if (!DOC_TYPES.includes(docType)) throw bad('Tipo de documento inválido');
+    if (!/^[0-9A-Z]{5,15}$/.test(docNumber)) throw bad('Número de documento inválido');
+    if (!/^[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}$/.test(email) || email.length > 160) throw bad('Correo inválido');
+    const whatsapp = normalizePhone(body.whatsapp);
+    const { birth, sex } = checkBirthData(body.birth_date, body.sex, t);
+    return { fullName, docType, docNumber, email, whatsapp, birth, sex };
+  }
+
   function pingN8n() {
     if (!cfg.n8nWebhookUrl) return;
     // Aviso sin espera: si falla, el sondeo periódico de n8n entrega igual.
@@ -323,18 +340,7 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
     const t = now();
     const test = await isTestRequest(c);
 
-    const fullName = String(body.full_name ?? '').normalize('NFC').trim().replace(/\s+/g, ' ');
-    const docType = String(body.doc_type ?? '').toUpperCase();
-    const docNumber = String(body.doc_number ?? '').trim().toUpperCase();
-    const email = String(body.email ?? '').trim().toLowerCase();
-    if (fullName.length < 5 || fullName.length > 120 || !fullName.includes(' ')) throw bad('Escribe nombre y apellido');
-    if (!NAME_RE.test(fullName)) throw bad('Escribe tu nombre solo con letras, sin números ni símbolos');
-    if (docType === 'TI') throw new ApiError(422, 'ADULTS_ONLY', 'XUACHA RACE es solo para mayores de edad');
-    if (!DOC_TYPES.includes(docType)) throw bad('Tipo de documento inválido');
-    if (!/^[0-9A-Z]{5,15}$/.test(docNumber)) throw bad('Número de documento inválido');
-    if (!/^[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}$/.test(email) || email.length > 160) throw bad('Correo inválido');
-    const whatsapp = normalizePhone(body.whatsapp);
-    const { birth, sex } = checkBirthData(body.birth_date, body.sex, t);
+    const { fullName, docType, docNumber, email, whatsapp, birth, sex } = parsePerson(body, t);
     if (body.consent !== true) throw bad('Debes autorizar el tratamiento de datos');
 
     // Límites después de validar: un error de digitación no gasta intentos.
@@ -1226,6 +1232,8 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
       participant: person, promo, installments, payments,
       distances: Object.keys(event.catalog).map((k) => ({ key: k, label: event.catalog[k]?.label ?? k })),
       event_year: Number(event.event_date_iso.slice(0, 4)),
+      jersey_deadline_at: event.jersey_deadline_at ?? null,
+      jersey_sizes: JERSEY_SIZES,
       // Los enlaces de los mensajes llevan una llave de acceso: no se muestran.
       messages: messages.map((m: any) => ({ ...m, body: String(m.body).replace(/#t=rt_[\w-]+/g, '#t=…') })),
       history,
@@ -1262,6 +1270,108 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
         values (${reg.id}, 'category_corrected', ${tx.json({ ip: clientIp(c), before, after, note })})`;
       return after;
     });
+    return c.json(out);
+  });
+
+  // Cesión del cupo pedida por correo (solo con pagos: reservada o pagada). El correo trae los datos del nuevo
+  // corredor y su autorización de datos y aceptación del reglamento y los términos; la organización lo confirma.
+  // La inscripción pasa al nuevo titular con su categoría; el anterior pierde el acceso y los dos reciben aviso.
+  app.post('/admin/registrations/:ref/transfer', async (c) => {
+    await requireAdmin(c);
+    const ref = refParam(c);
+    const body = await readJson(c);
+    const t = now();
+    const next = parsePerson(body, t);
+    const note = textOrNull(body.note, 200);
+    if (!note || note.length < 3) throw bad('Escribe el motivo de la cesión (por ejemplo, el correo en que se pidió)');
+    if (body.authorization !== true) {
+      throw bad('Confirma que el nuevo corredor envió por correo su autorización de datos y su aceptación del reglamento y los términos');
+    }
+    const out = await sql.begin(async (tx: any) => {
+      const [reg] = await tx`select * from registrations where event_id = ${cfg.eventId} and short_id = ${ref} for update`;
+      if (!reg) throw new ApiError(404, 'NOT_FOUND', 'Inscripción no encontrada');
+      if (!['reserved', 'paid'].includes(reg.status)) {
+        throw new ApiError(409, 'TRANSFER_NOT_ALLOWED', 'Solo se cede un cupo que ya tiene pagos (reservado o pagado).');
+      }
+      const event = await getEvent(tx, reg.event_id);
+      const [before] = await tx`select * from participants where id = ${reg.participant_id}`;
+      if (before.doc_type === next.docType && before.doc_number === next.docNumber) throw bad('El nuevo corredor es el mismo titular');
+
+      // Talla: se conserva; solo cambia si aún no cerró el pedido de jerseys.
+      const fd = reg.form_data ?? {};
+      let talla = fd.talla ?? '';
+      if (body.talla != null && String(body.talla).trim() !== '') {
+        const wanted = String(body.talla).trim().toUpperCase();
+        if (!JERSEY_SIZES.includes(wanted)) throw bad('Elige una talla de la lista');
+        if (wanted !== talla && event.jersey_deadline_at && t > new Date(event.jersey_deadline_at)) {
+          throw new ApiError(409, 'JERSEY_CLOSED', 'El pedido de jerseys ya cerró: la talla no se puede cambiar.');
+        }
+        talla = wanted;
+      }
+
+      let [person] = await tx`select * from participants where doc_type = ${next.docType} and doc_number = ${next.docNumber} for update`;
+      if (person) {
+        const [active] = await tx`
+          select short_id from registrations
+          where participant_id = ${person.id} and event_id = ${event.id} and status = any(${ACTIVE}) limit 1`;
+        if (active) throw new ApiError(409, 'REGISTRATION_EXISTS', `Esa persona ya tiene una inscripción activa (${active.short_id}).`);
+        if (reg.is_test) {
+          const [real] = await tx`select 1 from registrations where participant_id = ${person.id} and not is_test limit 1`;
+          if (real) throw new ApiError(409, 'TEST_DOC_IN_USE', 'Ese documento tiene una inscripción real. Usa otro número para la prueba.');
+        }
+        [person] = await tx`
+          update participants
+          set full_name = ${next.fullName}, email = ${next.email}, whatsapp_e164 = ${next.whatsapp}, birth_date = ${next.birth},
+              sex = ${next.sex}, consent_at = ${t}, consent_version = ${POLICY_VERSION}, updated_at = ${t}
+          where id = ${person.id} returning *`;
+      } else {
+        [person] = await tx`
+          insert into participants
+            (doc_type, doc_number, full_name, email, whatsapp_e164, birth_date, sex, consent_at, consent_version, created_at, updated_at)
+          values (${next.docType}, ${next.docNumber}, ${next.fullName}, ${next.email}, ${next.whatsapp}, ${next.birth}, ${next.sex},
+                  ${t}, ${POLICY_VERSION}, ${t}, ${t})
+          returning *`;
+      }
+
+      const entry = reg.distance && hasOwn(event.catalog, reg.distance) ? event.catalog[reg.distance] : null;
+      const category = entry ? assignCategory(entry, person, event.event_date_iso) : null;
+
+      // Acceso: se anulan el token y los enlaces del titular anterior; el nuevo recibe su propio enlace.
+      await tx`delete from link_tokens where registration_id = ${reg.id}`;
+      const tokenExpiry = addDays(new Date(`${event.event_date_iso}T23:59:59-05:00`), 2);
+      const [{ n }] = await tx`
+        select count(*)::int + 1 as n from audit_log where registration_id = ${reg.id} and action = 'registration_transferred'`;
+      await tx`
+        update registrations
+        set participant_id = ${person.id}, category = ${category}, form_data = ${tx.json(talla ? { talla } : {})},
+            sensitive_consent_at = null, terms_accepted_at = ${t}, terms_version = ${TERMS_VERSION},
+            resume_token_hash = ${await sha256Hex(randomToken())}, token_expires_at = ${tokenExpiry}, updated_at = ${t}
+        where id = ${reg.id}`;
+      const linkToken = await mintLinkToken(tx, reg.id, tokenExpiry, t);
+      const mctx = { name: person.full_name, eventName: event.name, link: `${cfg.siteUrl}/inscripcion.html#t=${linkToken}` };
+
+      // Los recordatorios del saldo pasan al nuevo titular.
+      await cancelPending(tx, reg.id, ['balance_', 'draft_']);
+      const [pending] = await tx`
+        select * from installments where registration_id = ${reg.id} and status = 'pending' order by seq limit 1`;
+      const due: Date | null = pending ? (pending.due_at ?? addDays(t, 7)) : null;
+      if (pending && reg.status === 'reserved') await enqueueBalanceReminders(tx, reg.id, person.whatsapp_e164, event, pending, mctx, t, `:x${n}`);
+      await enqueue(tx, {
+        registrationId: reg.id, to: person.whatsapp_e164, template: 'transfer_received',
+        body: templates.transfer_received(mctx, category, pending ? pending.amount_cents : null, due), scheduledAt: t, dedupeKey: `xfer:${reg.id}:${n}:in`,
+      });
+      await enqueue(tx, {
+        registrationId: reg.id, to: before.whatsapp_e164, template: 'transfer_done',
+        body: templates.transfer_done({ name: before.full_name, eventName: event.name, link: '' }), scheduledAt: t, dedupeKey: `xfer:${reg.id}:${n}:out`,
+      });
+      const who = (p: any) => ({ participant_id: p.id, full_name: p.full_name, doc_type: p.doc_type, doc_number: p.doc_number });
+      await tx`insert into audit_log (registration_id, action, detail) values (${reg.id}, 'registration_transferred', ${tx.json({
+        ip: clientIp(c), note, authorization: 'correo', policy_version: POLICY_VERSION, terms_version: TERMS_VERSION,
+        before: { ...who(before), category: reg.category }, after: { ...who(person), category },
+      })})`;
+      return { short_id: reg.short_id, full_name: person.full_name, category };
+    });
+    pingN8n();
     return c.json(out);
   });
 
@@ -1357,6 +1467,9 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
       const regs = await tx`select id, participant_id from registrations where event_id = ${cfg.eventId} and is_test`;
       if (!regs.length) return { registrations: 0, participants: 0 };
       const ids = regs.map((r: any) => r.id);
+      const moved = await tx`
+        select detail->'before'->>'participant_id' as pid from audit_log
+        where registration_id = any(${ids}::uuid[]) and action = 'registration_transferred'`;
       const used = await tx`select promo_code_id, over_limit from promo_redemptions where registration_id = any(${ids}::uuid[])`;
       for (const u of used) {
         if (u.over_limit) await tx`update promo_codes set overage_count = greatest(overage_count - 1, 0) where id = ${u.promo_code_id}`;
@@ -1366,7 +1479,7 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
       await tx`delete from payment_attempts where registration_id = any(${ids}::uuid[])`;
       await tx`delete from audit_log where registration_id = any(${ids}::uuid[])`;
       await tx`delete from registrations where id = any(${ids}::uuid[])`;
-      const pids = [...new Set(regs.map((r: any) => r.participant_id))];
+      const pids = [...new Set([...regs.map((r: any) => r.participant_id), ...moved.map((m: any) => m.pid).filter(Boolean)])];
       const orphans = await tx`
         select p.id from participants p
         where p.id = any(${pids}::uuid[]) and not exists (select 1 from registrations r where r.participant_id = p.id)`;

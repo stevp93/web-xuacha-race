@@ -502,13 +502,19 @@
     amount_mismatch: 'Monto distinto al esperado', voided_after_approved: 'Pago anulado después de aprobado', payment_on_closed_registration: 'Pago sobre inscripción cerrada',
     promo_over_limit: 'Código usado por encima de su cupo',
     birth_data_changed: 'Corrigió su fecha de nacimiento o su rama', category_corrected: 'Corrección de categoría hecha por la organización',
+    registration_transferred: 'Cupo cedido (pedido por correo)',
   };
   var MONEY = ['registration_reserved', 'registration_paid', 'manual_payment'];
   var WARN = ['duplicate_payment', 'amount_mismatch', 'voided_after_approved', 'payment_on_closed_registration', 'promo_over_limit', 'reservation_expired'];
 
   function eventDetail(h) {
     var d = h.detail || {}, parts = [];
-    if (h.action === 'birth_data_changed' || h.action === 'category_corrected') {
+    if (h.action === 'registration_transferred') {
+      var who = function (x) { x = x || {}; return (x.full_name || '') + ' (' + (x.doc_type || '') + ' ' + (x.doc_number || '') + ')'; };
+      parts.push(who(d.before) + ' → ' + who(d.after));
+      if (d.after && d.after.category) parts.push(d.after.category);
+      if (d.note) parts.push(d.note);
+    } else if (h.action === 'birth_data_changed' || h.action === 'category_corrected') {
       parts.push(catText(d.before) + ' → ' + catText(d.after));
       if (d.note) parts.push(d.note);
     } else if (h.action === 'registration_created' && d.birth_date) {
@@ -569,6 +575,7 @@
       ['Creada', dateTime(r.created_at)], ['Reservada', dateTime(r.reserved_at)], ['Pagada', dateTime(r.paid_at)],
     ])));
     categoryForm(r, p, d);
+    transferForm(r, p, d);
     add(block('Autorizaciones y aceptaciones', facts([
       ['Tratamiento de datos', p.consent_at ? dateTime(p.consent_at) + ' · versión ' + (p.consent_version || '') : 'Sin registro'],
       ['Términos y condiciones', r.terms_accepted_at ? dateTime(r.terms_accepted_at) + ' · versión ' + (r.terms_version || '') : 'Aún no los acepta (se aceptan al pagar)'],
@@ -648,6 +655,59 @@
       }).then(function (res) {
         return openDetail(r.short_id).then(function () {
           rdAlert('Corrección guardada. Categoría: ' + res.category + '.', true);
+          if (currentTab === 'inscripciones') loadRegs().catch(function () { });
+        });
+      }).catch(function (err) { busy(btn, false); if (err.status === 401) { $('reg-dialog').close(); fail(err); return; } rdAlert(err.message); });
+    });
+    det.appendChild(form);
+    body.appendChild(det);
+  }
+
+  // Cesión del cupo pedida por correo: los datos del nuevo corredor vienen en el correo, con su autorización.
+  function transferForm(r, p, d) {
+    if (['reserved', 'paid'].indexOf(r.status) < 0) return;
+    var body = $('rd-body');
+    var det = el('details', { class: 'catform' }, [el('summary', { text: 'Ceder el cupo a otra persona (pedido por correo)' })]);
+    var f = function (id, label, input) { return el('div', { class: 'field' }, [el('label', { for: id, text: label }), input]); };
+    var name = el('input', { id: 'tf-name', type: 'text', maxlength: '120', autocomplete: 'off' });
+    var dtype = el('select', { id: 'tf-doctype' }, [['CC', 'Cédula de ciudadanía'], ['CE', 'Cédula de extranjería'], ['PP', 'Pasaporte']].map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+    var dnum = el('input', { id: 'tf-docnum', type: 'text', maxlength: '15', autocomplete: 'off', inputmode: 'numeric' });
+    var birth = el('input', { id: 'tf-birth', type: 'date' });
+    var sex = el('select', { id: 'tf-sex' }, [el('option', { value: '', text: 'Elige' }), el('option', { value: 'F', text: 'Femenina' }), el('option', { value: 'M', text: 'Masculina' })]);
+    var email = el('input', { id: 'tf-email', type: 'email', maxlength: '160', autocomplete: 'off' });
+    var wa = el('input', { id: 'tf-wa', type: 'tel', maxlength: '16', autocomplete: 'off', placeholder: '3001234567' });
+    var current = (r.form_data || {}).talla;
+    var closed = d.jersey_deadline_at && new Date(d.jersey_deadline_at).getTime() < Date.now();
+    var talla = el('select', { id: 'tf-talla' }, [el('option', { value: '', text: current ? 'Mantener ' + current : 'Sin talla' })].concat(
+      (d.jersey_sizes || []).map(function (t) { return el('option', { value: t, text: t }); })));
+    if (closed) talla.disabled = true;
+    var note = el('input', { id: 'tf-note', type: 'text', maxlength: '200', autocomplete: 'off', placeholder: 'Correo del 5 de marzo: lesión con incapacidad médica' });
+    var ok = el('input', { id: 'tf-ok', type: 'checkbox' });
+    var btn = el('button', { class: 'btn btn-primary sm', type: 'submit', text: 'Ceder el cupo' });
+    var form = el('form', { class: 'fixform', novalidate: '' }, [
+      el('p', { class: 'hint', text: 'Para cesiones por fuerza mayor pedidas por correo (el reglamento las admite hasta el 14 de abril de 2027). ' +
+        'La categoría se asigna con los datos del nuevo corredor, ' + p.full_name + ' pierde el acceso a la inscripción y al nuevo le llega por WhatsApp el enlace para revisarla.' }),
+      el('div', { class: 'grid3' }, [f('tf-name', 'Nombre completo', name), f('tf-doctype', 'Documento', dtype), f('tf-docnum', 'Número', dnum)]),
+      el('div', { class: 'grid3' }, [f('tf-birth', 'Fecha de nacimiento', birth), f('tf-sex', 'Rama', sex), f('tf-talla', closed ? 'Talla (el pedido ya cerró)' : 'Talla del jersey', talla)]),
+      el('div', { class: 'grid3' }, [f('tf-email', 'Correo', email), f('tf-wa', 'WhatsApp', wa), f('tf-note', 'Motivo', note)]),
+      el('label', { class: 'testsw tf-ok' }, [ok, document.createTextNode(' El nuevo corredor envió por correo su autorización de datos y su aceptación del reglamento y los términos.')]),
+      btn,
+    ]);
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (!name.value.trim() || !dnum.value.trim() || !birth.value || !sex.value || !email.value.trim() || !wa.value.trim()) {
+        rdAlert('Completa los datos del nuevo corredor.'); return;
+      }
+      if (note.value.trim().length < 3) { rdAlert('Escribe el motivo de la cesión.'); note.focus(); return; }
+      if (!ok.checked) { rdAlert('Confirma que el nuevo corredor envió su autorización por correo.'); ok.focus(); return; }
+      if (!window.confirm('¿Ceder el cupo ' + r.short_id + ' de ' + p.full_name + ' a ' + name.value.trim() + '? ' + p.full_name + ' perderá el acceso a la inscripción.')) return;
+      busy(btn, true);
+      XR.api('POST', '/admin/registrations/' + encodeURIComponent(r.short_id) + '/transfer', {
+        full_name: name.value.trim(), doc_type: dtype.value, doc_number: dnum.value.trim(), birth_date: birth.value, sex: sex.value,
+        email: email.value.trim(), whatsapp: wa.value.trim(), talla: talla.value || null, note: note.value.trim(), authorization: true,
+      }).then(function (res) {
+        return openDetail(r.short_id).then(function () {
+          rdAlert('Cupo cedido a ' + res.full_name + (res.category ? ' · ' + res.category : '') + '. Le enviamos por WhatsApp el enlace de su inscripción.', true);
           if (currentTab === 'inscripciones') loadRegs().catch(function () { });
         });
       }).catch(function (err) { busy(btn, false); if (err.status === 401) { $('reg-dialog').close(); fail(err); return; } rdAlert(err.message); });

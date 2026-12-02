@@ -1230,6 +1230,56 @@ def panel_correccion_de_categoria(run):
     ctx.close()
 
 
+@test
+def panel_ceder_cupo(run):
+    p = person(birth_date='1985-07-01', sex='M')
+    st, res, _ = api('POST', '/registrations', dict(p, consent=True))
+    assert st == 201, res
+    tok = res['resume_token']
+    st, r, _ = api('PATCH', '/registrations/me', {'distance': '40K', 'form_data': {'talla': 'M'}}, tok)
+    assert st == 200, r
+    api('PUT', '/registrations/me/plan', {'plan': 'full'}, tok)
+    ref = res['registration']['short_id']
+    st, out, _ = admin('POST', f'/admin/registrations/{ref}/payments', {'method': 'QR', 'receipt': 'QR-' + new_doc(), 'amount_cents': r['total_cents']})
+    assert st == 201, out
+    new = person(name='Laura Cedida', birth_date='1999-03-03', sex='F')
+    ctx = run.context()
+    page = ctx.new_page()
+    admin_login(page)
+    page.click('[data-tab=inscripciones]')
+    page.wait_for_function('() => /inscripciones/.test(document.getElementById("regs-count").textContent)')
+    page.fill('#reg-search', p['doc_number'])
+    page.wait_for_timeout(200)
+    page.click('#regs tbody tr')
+    page.wait_for_selector('#rd-body .catform', timeout=10000)
+    page.click('#rd-body summary:has-text("Ceder el cupo")')
+    page.fill('#tf-name', new['full_name'])
+    page.select_option('#tf-doctype', 'CC')
+    page.fill('#tf-docnum', new['doc_number'])
+    page.fill('#tf-birth', new['birth_date'])
+    page.select_option('#tf-sex', 'F')
+    page.fill('#tf-email', new['email'])
+    page.fill('#tf-wa', new['whatsapp'])
+    page.fill('#tf-note', 'Correo del 5 de marzo: lesión con incapacidad')
+    submit = '#rd-body .fixform button[type=submit]:has-text("Ceder el cupo")'
+    page.click(submit)
+    page.wait_for_function('() => /autorización/.test(document.getElementById("rd-alert").textContent)')
+    page.check('#tf-ok')
+    page.screenshot(path=SHOTS + '/panel_ceder_cupo.png')
+    page.click(submit)
+    page.wait_for_function('() => /Cupo cedido a Laura Cedida/.test(document.getElementById("rd-alert").textContent)', timeout=15000)
+    assert 'Open Femenino (18-29)' in page.text_content('#rd-alert')
+    assert 'Cupo cedido (pedido por correo)' in page.text_content('#rd-body')
+    st, _, _ = api('GET', '/registrations/me', None, tok)
+    assert st == 401, 'el titular anterior perdió el acceso'
+    rows = sql(f"select p.doc_number, r.category, r.form_data->>'talla' from registrations r join participants p on p.id = r.participant_id where r.short_id = '{ref}'")
+    assert rows == [[new['doc_number'], 'Open Femenino (18-29)', 'M']], rows
+    sent = sql(f"select template, to_e164 from notifications_outbox where registration_id = (select id from registrations where short_id = '{ref}') and template like 'transfer_%' order by template")
+    assert sent == [['transfer_done', '+57' + p['whatsapp']], ['transfer_received', '+57' + new['whatsapp']]], sent
+    assert not ctx.errors, ctx.errors
+    ctx.close()
+
+
 def main():
     only = set(sys.argv[1:])
     with sync_playwright() as pw:

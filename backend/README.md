@@ -36,14 +36,14 @@ backend/
 Proyecto de Supabase **Pasarela pagos Xuacha Race 2027** (`bxtmachwamcfugodthef`):
 
 - Base de datos: las siete migraciones aplicadas y el evento `xr2027` con `registration_open = false`.
-- Función `api` (versión 11): `https://bxtmachwamcfugodthef.supabase.co/functions/v1/api`
+- Función `api` (versión 12): `https://bxtmachwamcfugodthef.supabase.co/functions/v1/api`
 - `GET /api/health` devuelve `build`, la huella del código en ejecución. La versión probada es
-  `3a6609a2076958c1`; para calcular la huella local: `npm run bundle` y arrancar el resultado con
+  `608f6e3802ae5bb9`; para calcular la huella local: `npm run bundle` y arrancar el resultado con
   Deno (o con Node y un `Deno` simulado que solo exponga `env` y `serve`).
 - Secretos: `ADMIN_API_KEY`, `TEST_MODE_KEY` e `INTERNAL_API_KEY` configurados; faltan las llaves
   de la pasarela.
 
-**Cómo se desplegó la versión 11.** El compilado (`dist/index.js`) está en la rama `api-build`, un
+**Cómo se despliega desde la versión 11.** El compilado (`dist/index.js`) está en la rama `api-build`, un
 commit que solo contiene ese archivo. La función tiene un `index.ts` de una línea que lo importa por
 ese commit fijo desde jsDelivr (`https://cdn.jsdelivr.net/gh/stevp93/web-xuacha-race@<commit>/index.js`)
 y el `deno.json` con las versiones de `hono` y `postgres`. Supabase descarga el archivo al desplegar,
@@ -197,6 +197,13 @@ quien lo tenga aplicado sin pagar tendrá que quitarlo al pagar.
   un comprobante no se puede usar dos veces). También se **corrige la fecha de nacimiento, la rama
   o la distancia** pedida por correo, con un motivo obligatorio: la categoría se recalcula y el
   cambio queda en el historial (`POST /admin/registrations/:ref/category`).
+- **Cesión del cupo** pedida por correo (solo inscripciones reservadas o pagadas): datos del nuevo
+  corredor, motivo y la confirmación de que envió su autorización por correo
+  (`POST /admin/registrations/:ref/transfer`). La categoría se asigna con sus datos; el titular
+  anterior pierde el acceso (token y enlaces anulados) y sus datos de contacto de emergencia y EPS
+  no pasan al nuevo; la talla se conserva (solo cambia si el pedido de jerseys sigue abierto). Los
+  dos reciben aviso por WhatsApp y los recordatorios del saldo pasan al nuevo número. Queda en el
+  historial como `registration_transferred`.
 - **Datos de prueba**: el interruptor muestra solo las inscripciones de prueba en todas las
   pestañas; «Borrar datos de prueba» las elimina con sus pagos, mensajes e historial.
 - **Códigos**: lotes de códigos de un solo uso, códigos atados a un documento, **códigos
@@ -266,7 +273,7 @@ desde una lista. 30 pruebas; las capturas quedan en `tests/e2e/shots/`.
 | `POST /admin/promo-codes`, `POST /admin/promo-codes/batch`, `GET /admin/promo-codes`, `PATCH /admin/promo-codes/:code` | `ADMIN_API_KEY` |
 | `POST /admin/promo-codes/personal` (lista de documentos) | `ADMIN_API_KEY` |
 | `GET /admin/summary`, `GET /admin/ledger`, `GET /admin/control` (con `?test=1`, solo pruebas) | `ADMIN_API_KEY` |
-| `GET /admin/registrations`, `GET /admin/registrations/:ref`, `POST /admin/registrations/:ref/payments`, `POST /admin/registrations/:ref/category` | `ADMIN_API_KEY` |
+| `GET /admin/registrations`, `GET /admin/registrations/:ref`, `POST /admin/registrations/:ref/payments`, `POST /admin/registrations/:ref/category`, `POST /admin/registrations/:ref/transfer` | `ADMIN_API_KEY` |
 | `DELETE /admin/test-data` | `ADMIN_API_KEY` |
 
 `GET /event`, `POST /registrations` y `POST /registrations/me/checkout` aceptan además el

@@ -1261,3 +1261,100 @@ test('reglas de categoría: el catálogo cubre cada rama y edad sin cruces; fech
   assert.equal(ageOn('2009-01-11', '2027-01-10'), 17);
   assert.equal(ageOn('2009-01-10', '2027-01-10'), 18);
 });
+
+// ---------- cesión del cupo ----------
+
+test('cesión del cupo: nuevo titular con su categoría, accesos anulados, mensajes y saldo para el nuevo', async () => {
+  const reg = await newRegistration({ birth_date: '1980-02-02', sex: 'M' });
+  const set = (body: any) => call('PATCH', '/registrations/me', { token: reg.token, body });
+  await set({ distance: '40K', form_data: { talla: 'L', emergency_name: 'Ana Pérez', emergency_phone: '3001112233' } });
+  await set({ form_data: { eps: 'Sura' }, sensitive_consent: true });
+  await call('PUT', '/registrations/me/plan', { token: reg.token, body: { plan: 'split' } });
+  const reserve = (await me(reg.token)).json.installments[0].amount_cents;
+  await wompiEvent((await checkout(reg.token)).json.reference, reserve);
+  const before = (await me(reg.token)).json;
+  assert.equal(before.status, 'reserved');
+  const ref = before.short_id;
+  const url = `/admin/registrations/${ref}/transfer`;
+  const doc = String(++docSeq);
+  const nb = {
+    full_name: 'Laura Cedida', doc_type: 'CC', doc_number: doc, email: `laura${doc}@ejemplo.com`, whatsapp: '3201234567',
+    birth_date: '1999-03-03', sex: 'F', note: 'Correo del 5 de marzo: lesión con incapacidad', authorization: true,
+  };
+
+  assert.equal((await call('POST', url, { body: nb })).status, 401);
+  assert.equal((await call('POST', url, { body: { ...nb, authorization: false }, ...adminH })).status, 422);
+  assert.equal((await call('POST', url, { body: { ...nb, note: '' }, ...adminH })).status, 422);
+  assert.equal((await call('POST', url, { body: { ...nb, birth_date: '2015-01-01' }, ...adminH })).json.error.code, 'ADULTS_ONLY');
+  const self = await call('POST', url, { body: { ...nb, doc_number: before.participant.doc_number }, ...adminH });
+  assert.equal(self.status, 422, 'el mismo titular');
+  const other = await newRegistration();
+  const busyDoc = await call('POST', url, { body: { ...nb, doc_number: (await me(other.token)).json.participant.doc_number }, ...adminH });
+  assert.deepEqual([busyDoc.status, busyDoc.json.error.code], [409, 'REGISTRATION_EXISTS']);
+  const draft = await call('POST', `/admin/registrations/${(await me(other.token)).json.short_id}/transfer`, { body: nb, ...adminH });
+  assert.deepEqual([draft.status, draft.json.error.code], [409, 'TRANSFER_NOT_ALLOWED']);
+
+  const out = await call('POST', url, { body: nb, ...adminH });
+  assert.equal(out.status, 200, JSON.stringify(out.json));
+  assert.deepEqual([out.json.full_name, out.json.category], ['Laura Cedida', 'Open Femenino (18-29)']);
+
+  // El titular anterior pierde el acceso; sus datos personales no pasan al nuevo.
+  assert.equal((await me(reg.token)).status, 401);
+  const [row] = await sql`
+    select r.form_data, r.sensitive_consent_at, r.terms_version, p.doc_number, p.birth_date
+    from registrations r join participants p on p.id = r.participant_id where r.short_id = ${ref}`;
+  assert.deepEqual(row.form_data, { talla: 'L' });
+  assert.equal(row.sensitive_consent_at, null);
+  assert.equal(row.doc_number, doc);
+
+  // Mensajes: aviso a los dos y recordatorios del saldo ahora para el nuevo número.
+  const msgs = await sql`
+    select template, to_e164, status, body from notifications_outbox where registration_id = ${before.id} order by created_at, id`;
+  const oldWa = before.participant.whatsapp;
+  assert.ok(msgs.some((m: any) => m.template === 'transfer_done' && m.to_e164 === oldWa));
+  const received = msgs.find((m: any) => m.template === 'transfer_received');
+  assert.equal(received.to_e164, '+573201234567');
+  assert.match(received.body, /Open Femenino \(18-29\)/);
+  assert.match(received.body, /Saldo pendiente/);
+  assert.ok(msgs.filter((m: any) => m.template.startsWith('balance_') && m.to_e164 === oldWa).every((m: any) => m.status === 'cancelled'));
+  assert.ok(msgs.some((m: any) => m.template.startsWith('balance_') && m.to_e164 === '+573201234567' && m.status === 'pending'));
+
+  // El nuevo titular entra con su enlace y puede pagar el saldo.
+  const token = /#t=(rt_[\w-]+)/.exec(received.body)![1];
+  const mine = await me(token);
+  assert.equal(mine.status, 200);
+  assert.deepEqual([mine.json.participant.full_name, mine.json.category, mine.json.status], ['Laura Cedida', 'Open Femenino (18-29)', 'reserved']);
+  assert.equal((await checkout(token)).status, 201);
+
+  const [log] = await sql`select detail from audit_log where registration_id = ${before.id} and action = 'registration_transferred'`;
+  assert.equal(log.detail.before.doc_number, before.participant.doc_number);
+  assert.equal(log.detail.after.doc_number, doc);
+  assert.equal(log.detail.authorization, 'correo');
+  // El titular anterior queda libre para inscribirse de nuevo si quiere.
+  const again = await call('POST', '/registrations', { body: {
+    full_name: before.participant.full_name, doc_type: 'CC', doc_number: before.participant.doc_number, email: before.participant.email,
+    whatsapp: oldWa, consent: true, ...BIRTH } });
+  assert.equal(again.status, 201, JSON.stringify(again.json));
+});
+
+test('cesión de prueba: borrar los datos de prueba elimina también al titular anterior', async () => {
+  await closed(async () => {
+    const reg = await testRegistration();
+    await call('PATCH', '/registrations/me', { token: reg.token, body: { distance: '25K' } });
+    await call('PUT', '/registrations/me/plan', { token: reg.token, body: { plan: 'full' } });
+    const co = await call('POST', '/registrations/me/checkout', { token: reg.token, body: { accept_terms: true }, headers: TEST_KEY });
+    await call('POST', '/registrations/me/simulate', { token: reg.token, body: { reference: co.json.reference, status: 'APPROVED' }, headers: TEST_KEY });
+    const v = (await me(reg.token)).json;
+    assert.equal(v.status, 'paid');
+    const doc = String(++docSeq);
+    const out = await call('POST', `/admin/registrations/${v.short_id}/transfer`, { body: {
+      full_name: 'Pedro Prueba', doc_type: 'CC', doc_number: doc, email: `p${doc}@ejemplo.com`, whatsapp: '3209998877',
+      birth_date: '1990-01-01', sex: 'M', note: 'prueba', authorization: true }, ...adminH });
+    assert.equal(out.status, 200, JSON.stringify(out.json));
+    assert.equal(out.json.category, 'Masculino');
+    const del = await call('DELETE', '/admin/test-data', adminH);
+    assert.equal(del.status, 200);
+    const left = await sql`select count(*)::int as n from participants where doc_number = any(${[doc, v.participant.doc_number]})`;
+    assert.equal(left[0].n, 0, 'no quedan datos de prueba de ninguno de los dos');
+  });
+});

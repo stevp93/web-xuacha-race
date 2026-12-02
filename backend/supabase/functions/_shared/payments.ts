@@ -143,17 +143,28 @@ export async function applyTransactionUpdate(
     body: templates.reserved(mctx, inst.amount_cents, next.amount_cents, due, jerseyOpen),
     scheduledAt: ctx.now, dedupeKey: `reserved:${reg.id}`,
   });
-  for (const r of balanceSchedule(ctx.now, due, jerseyBy)) {
+  await enqueueBalanceReminders(tx, reg.id, person.whatsapp_e164, event, next, mctx, ctx.now);
+  await audit(tx, reg.id, 'registration_reserved', { source: u.source, reference: u.reference });
+  return 'reserved';
+}
+
+/**
+ * Programa los recordatorios del saldo (cuota pendiente `next`) para un número. `keySuffix` distingue una nueva
+ * programación de la anterior (por ejemplo, después de ceder el cupo), porque las claves no se repiten.
+ */
+export async function enqueueBalanceReminders(tx: any, registrationId: string, to: string, event: any, next: any,
+  mctx: { name: string; eventName: string; link: string }, now: Date, keySuffix = '') {
+  const due: Date = next.due_at ?? addDays(now, 7);
+  const jerseyBy: Date | null = event.jersey_deadline_at ? new Date(event.jersey_deadline_at) : null;
+  for (const r of balanceSchedule(now, due, jerseyBy)) {
     const body = r.kind === 'overdue' ? templates.balance_overdue(mctx, next.amount_cents, addHours(due, event.grace_hours))
       : r.kind === 'jersey_closed' ? templates.balance_jersey_closed(mctx, next.amount_cents, due)
       : r.kind === 'jersey' ? templates.balance_reminder(mctx, next.amount_cents, jerseyBy!, r.daysLeft, 'jersey')
       : templates.balance_reminder(mctx, next.amount_cents, due, r.daysLeft, r.kind === 'final' ? 'final' : 'plain');
     await enqueue(tx, {
-      registrationId: reg.id, to: person.whatsapp_e164,
+      registrationId, to,
       template: r.kind === 'overdue' ? 'balance_overdue' : r.kind === 'jersey_closed' ? 'balance_jersey_closed' : 'balance_reminder',
-      body, scheduledAt: r.at, dedupeKey: `balance:${reg.id}:${r.key}`,
+      body, scheduledAt: r.at, dedupeKey: `balance:${registrationId}${keySuffix}:${r.key}`,
     });
   }
-  await audit(tx, reg.id, 'registration_reserved', { source: u.source, reference: u.reference });
-  return 'reserved';
 }
