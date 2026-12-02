@@ -1,5 +1,30 @@
 # Cambios
 
+## 2027.7 · 2 de diciembre de 2026 · categoría por fecha de nacimiento y códigos desde el panel
+
+Pruebas: 62 de integración (5 nuevas) y 33 de extremo a extremo (3 nuevas). Migración
+`20261202000000_birth_date_sex.sql`.
+
+### Categoría automática
+- El paso 1 pide fecha de nacimiento (día, mes y año) y rama (femenina o masculina). La categoría
+  ya no se elige: la API la calcula con la rama y la edad que la persona cumple en 2027 (año del
+  evento menos año de nacimiento, como en la UCI) y la muestra en el paso 2 con su base.
+- Mayoría de edad verificada con la fecha (18 años cumplidos el día de la inscripción).
+- Antes de pagar, la persona corrige su fecha o su rama en el paso 2; después, la organización lo
+  hace desde el detalle de la inscripción en el panel, con motivo obligatorio y registro en el
+  historial. El CSV de inscripciones trae fecha de nacimiento, rama y edad para la categoría.
+- Reglamento, términos, política de datos, preguntas frecuentes y bot: la categoría se asigna con
+  la fecha de nacimiento y la rama, se puede verificar con el documento, y quien registre datos
+  que no corresponden queda descalificado; si gana, pierde el puesto y los premios. Versión legal
+  `2026-12-02` y PDF del reglamento regenerado.
+
+### Códigos de descuento
+- Cada código sin usar tiene en el panel **Desactivar/Activar** y **Cambiar fecha** de
+  vencimiento (o sin vencimiento), con registro en la bitácora (`PATCH /admin/promo-codes/:code`).
+
+### WhatsApp
+- Publicado el flujo «Xuacha Race · Cobro» en n8n: la `INTERNAL_API_KEY` ya está en Supabase.
+
 ## 2027.6 · 1 de diciembre de 2026 · reglamento 2027, PQR por correo y WhatsApp conectado
 
 ### Reglamento 2027

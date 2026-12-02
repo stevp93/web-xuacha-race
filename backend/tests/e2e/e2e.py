@@ -76,11 +76,12 @@ def new_doc():
     return str(random.randint(10_000_000, 99_999_999))
 
 
-def person(name=None):
+def person(name=None, birth_date='1996-05-10', sex='M'):
+    # 31 años en 2027, rama masculina: Master A Masculino (30-39) en 40K y Masculino en 25K.
     d = new_doc()
     letters = ''.join('ABCDEFGHIJ'[int(x)] for x in d[-4:]).capitalize()
     return {'full_name': name or f'Prueba {letters}', 'doc_type': 'CC', 'doc_number': d,
-            'email': f'e2e{d}@example.com', 'whatsapp': '3' + d + '0'}
+            'email': f'e2e{d}@example.com', 'whatsapp': '3' + d + '0', 'birth_date': birth_date, 'sex': sex}
 
 
 def messages_for(doc, template=None):
@@ -156,16 +157,21 @@ def fill_datos(page, p):
     page.fill('#doc_number', p['doc_number'])
     page.fill('#email', p['email'])
     page.fill('#whatsapp', p['whatsapp'])
+    y, m, d = p['birth_date'].split('-')
+    page.fill('#birth_day', d)
+    page.fill('#birth_month', m)
+    page.fill('#birth_year', y)
+    page.check(f'input[name=sex][value="{p["sex"]}"]')
     page.check('#consent')
     page.click('#view-datos button[type=submit]')
 
 
-def choose_race(page, distance='40K', cat_index=1, talla='M'):
+def choose_race(page, distance='40K', talla='M'):
     page.wait_for_selector('#view-carrera:not([hidden])', timeout=15000)
     page.check(f'input[name=distance][value="{distance}"]')
-    page.wait_for_function('() => !document.getElementById("category").disabled')
-    page.select_option('#category', index=cat_index)
-    page.wait_for_timeout(300)
+    # La categoría la asigna el servidor con la rama y la fecha de nacimiento.
+    page.wait_for_function('() => /\\(|^(Femenino|Masculino)$/.test(document.getElementById("cat-name").textContent)')
+    page.wait_for_timeout(200)
     if page.is_visible('#talla'):
         page.select_option('#talla', talla)
     page.wait_for_timeout(400)
@@ -274,7 +280,7 @@ def pago_completo_con_codigo_por_enlace(run):
     page.check('#eps_consent')
     page.click('#extra button')
     page.wait_for_function('() => document.getElementById("extra-msg").textContent === "Datos guardados."')
-    assert sql(f"select r.sensitive_consent_at is not null, r.terms_version from registrations r join participants p on p.id = r.participant_id where p.doc_number = '{p['doc_number']}' and r.status = 'paid'")[0] == ['t', '2026-12-01']
+    assert sql(f"select r.sensitive_consent_at is not null, r.terms_version from registrations r join participants p on p.id = r.participant_id where p.doc_number = '{p['doc_number']}' and r.status = 'paid'")[0] == ['t', '2026-12-02']
     assert sql(f"select redeemed_count from promo_codes where code = 'E2E10'")[0][0] == '1'
     msgs = messages_for(p['doc_number'], 'paid_full')
     assert msgs and link_token(msgs[0][1]), 'no se encoló la confirmación con enlace'
@@ -304,7 +310,7 @@ def reserva_y_saldo(run):
     page = ctx.new_page()
     page.goto(f'{SITE}/inscripcion.html')
     fill_datos(page, p)
-    choose_race(page, '25K', 1)
+    choose_race(page, '25K')
     page.click('#view-carrera button[type=submit]')
     page.wait_for_selector('#view-pago:not([hidden])')
     assert overflow(page) <= 0
@@ -802,7 +808,7 @@ def formulario_avisos_legales(run):
     assert st == 422 and out['error']['code'] == 'ADULTS_ONLY', out
     p = person()
     fill_datos(page, p)
-    choose_race(page, '25K', 1)
+    choose_race(page, '25K')
     page.click('#view-carrera button[type=submit]')
     page.wait_for_selector('#view-pago:not([hidden])')
     assert 'No captamos datos de pago' in page.text_content('.paynote')
@@ -844,7 +850,7 @@ def capturas_de_los_avisos_legales(run):
         page.wait_for_selector('#view-datos:not([hidden])', timeout=15000)
         page.screenshot(path=f'{SHOTS}/paso1_autorizacion_{tag}.png', full_page=True)
         fill_datos(page, p)
-        choose_race(page, '40K', 1)
+        choose_race(page, '40K')
         page.click('#view-carrera button[type=submit]')
         page.wait_for_selector('#view-pago:not([hidden])')
         page.screenshot(path=f'{SHOTS}/paso3_terminos_{tag}.png', full_page=True)
@@ -907,8 +913,7 @@ def modo_prueba_de_punta_a_punta(run):
         page.wait_for_selector('#view-carrera:not([hidden])', timeout=15000)
         assert page.is_visible('#talla'), 'no se pide la talla del jersey'
         page.check('input[name=distance][value="40K"]')
-        page.wait_for_function('() => !document.getElementById("category").disabled')
-        page.select_option('#category', index=1)
+        page.wait_for_function('() => /Master A Masculino/.test(document.getElementById("cat-name").textContent)')
         page.wait_for_timeout(300)
         page.click('#view-carrera button[type=submit]')
         page.wait_for_function('() => /talla/.test(document.getElementById("alert").textContent)')
@@ -1080,6 +1085,147 @@ def codigos_personales_desde_una_lista(run):
     st, res, _ = api('POST', '/registrations', dict(owner, consent=True))
     st, r, _ = api('PATCH', '/registrations/me', {'distance': '40K', 'category': 'Open Masculino (18-29)', 'promo_code': code_for[docs[0]]}, res['resume_token'])
     assert st == 200 and r['discount_cents'] == 2_200_000, r
+    assert not ctx.errors, ctx.errors
+    ctx.close()
+
+
+@test
+def categoria_por_fecha_de_nacimiento(run):
+    import datetime
+    for mobile in (False, True):
+        ctx = run.context(mobile=mobile)
+        page = ctx.new_page()
+        page.goto(f'{SITE}/inscripcion.html')
+        p = person(birth_date='1997-12-31', sex='M')
+        # Menor de edad: no pasa del paso 1.
+        fill_datos(page, dict(p, birth_date=f'{datetime.date.today().year - 17}-01-01'))
+        page.wait_for_function('() => /mayores de edad/.test(document.getElementById("alert").textContent)')
+        assert page.is_visible('#view-datos')
+        # Una fecha que no existe.
+        page.fill('#birth_day', '30')
+        page.fill('#birth_month', '02')
+        page.fill('#birth_year', '1990')
+        page.click('#view-datos button[type=submit]')
+        page.wait_for_function('() => /fecha de nacimiento completa/.test(document.getElementById("alert").textContent)')
+        assert page.get_attribute('#birth_day', 'aria-invalid') == 'true'
+        assert overflow(page) <= 0, f'el paso 1 desborda (móvil={mobile})'
+        page.fill('#birth_day', '31')
+        page.fill('#birth_month', '12')
+        page.fill('#birth_year', '1997')
+        if not mobile:
+            page.screenshot(path=SHOTS + '/categoria_paso1.png', full_page=True)
+        page.click('#view-datos button[type=submit]')
+        page.wait_for_selector('#view-carrera:not([hidden])', timeout=15000)
+        assert page.text_content('#cat-name') == 'Elige primero la distancia'
+        page.check('input[name=distance][value="40K"]')
+        # Cumple 30 en 2027 aunque el día de la carrera tenga 29.
+        page.wait_for_function('() => document.getElementById("cat-name").textContent === "Master A Masculino (30-39)"')
+        basis = page.text_content('#cat-basis')
+        assert '31/12/1997' in basis and '30 años' in basis and '2027' in basis, basis
+        assert page.text_content('#p-category') == 'Master A Masculino (30-39)'
+        assert 'descalificado' in page.text_content('.cat-warning')
+        page.click('#cat-edit')
+        assert page.input_value('#c_birth_year') == '1997'
+        page.fill('#c_birth_year', '1998')
+        page.click('#cat-save')
+        page.wait_for_function('() => document.getElementById("cat-name").textContent === "Open Masculino (18-29)"')
+        assert page.is_hidden('#cat-form')
+        page.check('input[name=distance][value="25K"]')
+        page.wait_for_function('() => document.getElementById("cat-name").textContent === "Masculino"')
+        if mobile:
+            page.screenshot(path=SHOTS + '/categoria_paso2_movil.png', full_page=True)
+        assert overflow(page) <= 0, f'el paso 2 desborda (móvil={mobile})'
+        row = sql(f"select p.birth_date, p.sex, r.category from registrations r join participants p on p.id = r.participant_id where p.doc_number = '{p['doc_number']}'")
+        assert row == [['1998-12-31', 'M', 'Masculino']], row
+        assert not ctx.errors, ctx.errors
+        ctx.close()
+
+
+@test
+def panel_codigos_desactivar_y_cambiar_fecha(run):
+    code = 'BOTON-' + new_doc()[:5]
+    st, _, _ = admin('POST', '/admin/promo-codes', {'code': code, 'type': 'percent', 'value': 15, 'max_redemptions': 1, 'batch': 'BOTONES'})
+    assert st == 201
+    ctx = run.context()
+    page = ctx.new_page()
+    admin_login(page)
+    page.click('[data-tab=codigos]')
+    page.wait_for_function(f'() => document.getElementById("codes").textContent.includes("{code}")')
+    row = lambda: page.locator('#codes tbody tr', has_text=code)
+    row().locator('button', has_text='Desactivar').click()
+    page.wait_for_function(f'() => /{code} desactivado/.test(document.getElementById("alert").textContent)', timeout=15000)
+    assert 'Desactivado' in row().text_content()
+    p = person()
+    st, res, _ = api('POST', '/registrations', dict(p, consent=True))
+    tok = res['resume_token']
+    st, out, _ = api('PATCH', '/registrations/me', {'distance': '40K', 'promo_code': code}, tok)
+    assert out['error']['code'] == 'PROMO_INVALID', out
+    row().locator('button', has_text='Activar').click()
+    page.wait_for_function(f'() => /{code} activado/.test(document.getElementById("alert").textContent)', timeout=15000)
+    row().locator('button', has_text='Cambiar fecha').click()
+    page.wait_for_selector('#code-dialog[open]')
+    assert page.is_checked('#cd-none') and page.is_disabled('#cd-until')
+    page.uncheck('#cd-none')
+    page.fill('#cd-until', '2027-02-14')
+    page.screenshot(path=SHOTS + '/panel_codigo_vencimiento.png')
+    page.click('#cd-save')
+    page.wait_for_function('() => /vence el 2027-02-14/.test(document.getElementById("alert").textContent)', timeout=15000)
+    assert '2027-02-14' in row().text_content()
+    until = sql(f"select to_char(valid_until at time zone 'America/Bogota', 'YYYY-MM-DD HH24:MI') from promo_codes where code = '{code}'")
+    assert until == [['2027-02-14 23:59']], until
+    st, out, _ = api('PATCH', '/registrations/me', {'promo_code': code}, tok)
+    assert st == 200 and out['promo']['code'] == code, out
+    row().locator('button', has_text='Cambiar fecha').click()
+    page.check('#cd-none')
+    page.click('#cd-save')
+    page.wait_for_function('() => /sin vencimiento/.test(document.getElementById("alert").textContent)', timeout=15000)
+    assert sql(f"select valid_until is null from promo_codes where code = '{code}'") == [['t']]
+    assert not ctx.errors, ctx.errors
+    ctx.close()
+
+
+@test
+def panel_correccion_de_categoria(run):
+    p = person(birth_date='1985-07-01', sex='M')
+    st, res, _ = api('POST', '/registrations', dict(p, consent=True))
+    assert st == 201, res
+    tok = res['resume_token']
+    st, r, _ = api('PATCH', '/registrations/me', {'distance': '40K'}, tok)
+    assert r['category'] == 'Master B Masculino (40-49)', r
+    api('PUT', '/registrations/me/plan', {'plan': 'full'}, tok)
+    ref = res['registration']['short_id']
+    st, out, _ = admin('POST', f'/admin/registrations/{ref}/payments', {'method': 'QR', 'receipt': 'QR-' + new_doc(), 'amount_cents': r['total_cents']})
+    assert st == 201, out
+    st, out, _ = api('PATCH', '/registrations/me', {'birth_date': '1997-07-01'}, tok)
+    assert out['error']['code'] == 'REGISTRATION_LOCKED', out
+    ctx = run.context()
+    page = ctx.new_page()
+    admin_login(page)
+    page.click('[data-tab=inscripciones]')
+    page.wait_for_function('() => /inscripciones/.test(document.getElementById("regs-count").textContent)')
+    page.fill('#reg-search', p['doc_number'])
+    page.wait_for_timeout(200)
+    page.click('#regs tbody tr')
+    page.wait_for_selector('#rd-body .catform', timeout=10000)
+    body = page.text_content('#rd-body')
+    assert '01/07/1985' in body and 'Masculina' in body and '42 (la que cumple en 2027)' in body, body[:500]
+    page.click('#rd-body .catform summary')
+    page.fill('#cf-birth', '1997-07-01')
+    page.click('#rd-body .catform button[type=submit]')
+    page.wait_for_function('() => /motivo/.test(document.getElementById("rd-alert").textContent)')
+    page.fill('#cf-note', 'Correo del 3 de marzo, verificado con la cédula')
+    page.click('#rd-body .catform button[type=submit]')
+    page.wait_for_function('() => /Corrección guardada/.test(document.getElementById("rd-alert").textContent)', timeout=15000)
+    assert 'Master A Masculino (30-39)' in page.text_content('#rd-alert')
+    assert 'Corrección de categoría hecha por la organización' in page.text_content('#rd-body')
+    page.screenshot(path=SHOTS + '/panel_correccion_categoria.png')
+    st, d, _ = admin('GET', f'/admin/registrations/{ref}')
+    assert d['registration']['category'] == 'Master A Masculino (30-39)' and d['participant']['birth_date'] == '1997-07-01', d['registration']
+    with page.expect_download() as dl:
+        page.click('#rd-close')
+        page.click('#regs-csv')
+    text = open(dl.value.path(), encoding='utf-8-sig').read()
+    assert 'Fecha de nacimiento;Rama;Edad para la categoria' in text and f'{p["doc_number"]};1997-07-01;Masculina;30;' in text, text[:300]
     assert not ctx.errors, ctx.errors
     ctx.close()
 

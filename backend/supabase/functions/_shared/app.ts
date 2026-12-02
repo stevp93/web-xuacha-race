@@ -4,6 +4,7 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { getEvent, rateLimit } from './db.ts';
+import { assignCategory, categoryAge, checkBirthData, isoDay } from './categories.ts';
 import { cancelPending, enqueue, templates, TRANSACTIONAL_TEMPLATES } from './messages.ts';
 import { applyTransactionUpdate } from './payments.ts';
 import { computeDiscount, splitAmounts } from './pricing.ts';
@@ -42,10 +43,10 @@ export const ACTIVE = ['draft', 'reserved', 'paid'];
 export const DOC_TYPES = ['CC', 'CE', 'PP'];
 // Versión de la Política de tratamiento de datos y de los Términos y condiciones publicados en el sitio.
 // Se guarda con cada autorización y aceptación como prueba (Decreto 1377 de 2013, art. 7; Ley 1480 de 2011, art. 50).
-export const POLICY_VERSION = '2026-12-01';
+export const POLICY_VERSION = '2026-12-02';
 // Días después de la carrera en que se borran la EPS y el contacto de emergencia.
 export const RACE_DATA_DAYS = 30;
-export const TERMS_VERSION = '2026-12-01';
+export const TERMS_VERSION = '2026-12-02';
 // Tallas del jersey (se fabrica por adelantado con la talla registrada). Confirmar con el proveedor.
 export const JERSEY_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
 export const CHECKOUT_TTL_MIN = 30;
@@ -234,9 +235,11 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
       sensitive_consent: !!reg.sensitive_consent_at,
       is_test: !!reg.is_test,
       jersey_included: reg.jersey_included ?? null,
+      // Edad que cuenta para la categoría: la que cumple en el año del evento.
+      category_age: isoDay(p.birth_date) ? categoryAge(isoDay(p.birth_date)!, event.event_date_iso) : null,
       participant: {
         full_name: p.full_name, doc_type: p.doc_type, doc_number: p.doc_number,
-        email: p.email, whatsapp: p.whatsapp_e164,
+        email: p.email, whatsapp: p.whatsapp_e164, birth_date: isoDay(p.birth_date), sex: p.sex ?? null,
       },
       event: publicEvent(event, t, true, !!reg.is_test),
     };
@@ -314,7 +317,7 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
     return c.json(publicEvent(await getEvent(sql, cfg.eventId), now(), test, test));
   });
 
-  // Paso 1: crea el borrador con los cuatro datos mínimos.
+  // Paso 1: crea el borrador con los datos de la persona (la fecha de nacimiento y la rama definen la categoría).
   app.post('/registrations', async (c) => {
     const body = await readJson(c);
     const t = now();
@@ -331,6 +334,7 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
     if (!/^[0-9A-Z]{5,15}$/.test(docNumber)) throw bad('Número de documento inválido');
     if (!/^[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}$/.test(email) || email.length > 160) throw bad('Correo inválido');
     const whatsapp = normalizePhone(body.whatsapp);
+    const { birth, sex } = checkBirthData(body.birth_date, body.sex, t);
     if (body.consent !== true) throw bad('Debes autorizar el tratamiento de datos');
 
     // Límites después de validar: un error de digitación no gasta intentos.
@@ -380,14 +384,14 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
         }
         [person] = await tx`
           update participants
-          set full_name = ${fullName}, email = ${email}, whatsapp_e164 = ${whatsapp},
+          set full_name = ${fullName}, email = ${email}, whatsapp_e164 = ${whatsapp}, birth_date = ${birth}, sex = ${sex},
               consent_at = ${t}, consent_version = ${POLICY_VERSION}, updated_at = ${t}
           where id = ${person.id} returning *`;
       } else {
         [person] = await tx`
           insert into participants
-            (doc_type, doc_number, full_name, email, whatsapp_e164, consent_at, consent_version, created_at, updated_at)
-          values (${docType}, ${docNumber}, ${fullName}, ${email}, ${whatsapp}, ${t}, ${POLICY_VERSION}, ${t}, ${t})
+            (doc_type, doc_number, full_name, email, whatsapp_e164, birth_date, sex, consent_at, consent_version, created_at, updated_at)
+          values (${docType}, ${docNumber}, ${fullName}, ${email}, ${whatsapp}, ${birth}, ${sex}, ${t}, ${POLICY_VERSION}, ${t}, ${t})
           on conflict (doc_type, doc_number) do nothing returning *`;
         if (!person) throw new ApiError(409, 'REGISTRATION_EXISTS', 'Ya existe una inscripción con este documento.');
       }
@@ -409,7 +413,8 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
           scheduledAt: nextContactSlot(addHours(t, hours)), dedupeKey: `draft:${created.id}:${key}`,
         });
       }
-      await tx`insert into audit_log (registration_id, action, detail) values (${created.id}, 'registration_created', ${tx.json({ ip: clientIp(c), test })})`;
+      // La fecha y la rama declaradas quedan en la bitácora: son la base de la categoría.
+      await tx`insert into audit_log (registration_id, action, detail) values (${created.id}, 'registration_created', ${tx.json({ ip: clientIp(c), test, birth_date: birth, sex })})`;
       return created;
     });
 
@@ -420,7 +425,8 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
 
   app.get('/registrations/me', async (c) => c.json(await view(sql, await authRegistration(c))));
 
-  // Guarda paso y datos parciales. Distancia, categoría y código solo cambian en borrador.
+  // Guarda paso y datos parciales. Distancia, código, fecha de nacimiento y rama solo cambian en borrador.
+  // La categoría no se recibe: se calcula con la rama y la edad que la persona cumple en el año del evento.
   app.patch('/registrations/me', async (c) => {
     const body = await readJson(c);
     const t = now();
@@ -467,19 +473,28 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
         patch.step = step;
       }
 
-      const touchesOrder = ['distance', 'category', 'promo_code'].some((k) => body[k] !== undefined);
+      const touchesPerson = body.birth_date !== undefined || body.sex !== undefined;
+      const touchesOrder = touchesPerson || ['distance', 'promo_code'].some((k) => body[k] !== undefined);
       if (touchesOrder) {
         if (reg.status !== 'draft') throw new ApiError(409, 'REGISTRATION_LOCKED', 'La inscripción ya tiene pagos y no se puede modificar');
+        let [person] = await tx`select * from participants where id = ${reg.participant_id} for update`;
+        if (touchesPerson) {
+          const before = { birth_date: isoDay(person.birth_date), sex: person.sex ?? null };
+          const { birth, sex } = checkBirthData(body.birth_date !== undefined ? body.birth_date : before.birth_date,
+            body.sex !== undefined ? body.sex : before.sex, t);
+          if (birth !== before.birth_date || sex !== before.sex) {
+            [person] = await tx`update participants set birth_date = ${birth}, sex = ${sex}, updated_at = ${t} where id = ${person.id} returning *`;
+            await tx`insert into audit_log (registration_id, action, detail)
+              values (${reg.id}, 'birth_data_changed', ${tx.json({ ip: clientIp(c), before, after: { birth_date: birth, sex } })})`;
+          }
+        }
         const distance = body.distance !== undefined ? (String(body.distance ?? '') || null) : reg.distance;
-        let category = body.category !== undefined ? (String(body.category ?? '') || null) : reg.category;
         // Solo claves propias del catálogo: "constructor" o "__proto__" no son distancias.
         const entry = distance && hasOwn(event.catalog, distance) && Array.isArray(event.catalog[distance]?.categories)
           ? event.catalog[distance] : null;
         if (distance && !entry) throw bad('Distancia inválida');
-        if (body.distance !== undefined && body.category === undefined && category && !entry?.categories.includes(category)) category = null;
-        if (category && (!entry || !entry.categories.includes(category))) throw bad('Categoría inválida');
         patch.distance = distance;
-        patch.category = category;
+        patch.category = entry ? assignCategory(entry, person, event.event_date_iso) : null;
 
         let promoId = reg.promo_code_id;
         let discount = reg.discount_cents;
@@ -535,7 +550,8 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
     const updated = await sql.begin(async (tx: any) => {
       const reg = await authRegistration(c, tx, true);
       if (reg.status !== 'draft') throw new ApiError(409, 'REGISTRATION_LOCKED', 'El plan ya no se puede cambiar');
-      if (!reg.distance || !reg.category) throw bad('Elige distancia y categoría primero');
+      if (!reg.distance) throw bad('Elige la distancia primero');
+      if (!reg.category) throw new ApiError(422, 'BIRTH_DATA_REQUIRED', 'Completa tu fecha de nacimiento y tu rama para asignar tu categoría.');
       const event = await getEvent(tx, reg.event_id);
       if (plan === 'split' && t >= event.split_closes_at) {
         throw new ApiError(409, 'PLAN_NOT_AVAILABLE', 'El pago en 2 cuotas ya cerró');
@@ -1020,6 +1036,42 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
     return c.json({ batch, count: rows.length, codes: rows }, 201);
   });
 
+  // Desactiva o reactiva un código y cambia su vencimiento, sin tocar lo demás.
+  // valid_until: fecha ISO o null (sin vencimiento). Lo que ya se pagó con el código no cambia.
+  app.patch('/admin/promo-codes/:code', async (c) => {
+    await requireAdmin(c);
+    const code = String(c.req.param('code') ?? '').trim();
+    if (!/^[\w-]{3,32}$/.test(code)) throw bad('Código inválido');
+    const b = await readJson(c);
+    const set: any = {};
+    if (b.active !== undefined) {
+      if (typeof b.active !== 'boolean') throw bad('active debe ser true o false');
+      set.active = b.active;
+    }
+    if (b.valid_until !== undefined) {
+      const until = dateOrNull(b.valid_until);
+      if (until && isNaN(until.getTime())) throw bad('Fecha de vencimiento inválida');
+      set.valid_until = until;
+    }
+    if (!Object.keys(set).length) throw bad('Indica active o valid_until');
+    const out = await sql.begin(async (tx: any) => {
+      const [before] = await tx`
+        select id, code, active, valid_until, valid_from from promo_codes
+        where event_id = ${cfg.eventId} and lower(code) = ${code.toLowerCase()} for update`;
+      if (!before) throw new ApiError(404, 'NOT_FOUND', 'Código no encontrado');
+      if (set.valid_until && before.valid_from && set.valid_until < before.valid_from) {
+        throw bad('El vencimiento no puede ser anterior al inicio de la vigencia del código');
+      }
+      const [row] = await tx`update promo_codes set ${tx(set)} where id = ${before.id} returning *`;
+      await tx`insert into audit_log (registration_id, action, detail) values (null, 'promo_code_changed', ${tx.json({
+        ip: clientIp(c), code: before.code,
+        before: { active: before.active, valid_until: before.valid_until }, after: { active: row.active, valid_until: row.valid_until },
+      })})`;
+      return row;
+    });
+    return c.json(out);
+  });
+
   // Lista de códigos con su uso.
   app.get('/admin/promo-codes', async (c) => {
     await requireAdmin(c);
@@ -1120,11 +1172,14 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
              r.created_at, r.reserved_at, r.paid_at, r.updated_at, r.jersey_included, r.is_test,
              r.form_data->>'talla' as talla, r.terms_accepted_at, r.sensitive_consent_at,
              p.full_name, p.doc_type, p.doc_number, p.email, p.whatsapp_e164, p.consent_at, p.consent_version,
+             to_char(p.birth_date, 'YYYY-MM-DD') as birth_date, p.sex,
+             (extract(year from e.event_date)::int - extract(year from p.birth_date)::int) as category_age,
              pc.code as promo_code,
              coalesce((select sum(i.amount_cents) from installments i where i.registration_id = r.id and i.status = 'paid'), 0)::int as paid_cents,
              (select min(i.due_at) from installments i where i.registration_id = r.id and i.status = 'pending') as next_due_at
       from registrations r
       join participants p on p.id = r.participant_id
+      join events e on e.id = r.event_id
       left join promo_codes pc on pc.id = r.promo_code_id
       where r.event_id = ${cfg.eventId} and r.is_test = ${testView(c)}
       order by r.created_at desc
@@ -1145,8 +1200,10 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
     const [reg] = await sql`select * from registrations where event_id = ${cfg.eventId} and short_id = ${ref}`;
     if (!reg) throw new ApiError(404, 'NOT_FOUND', 'Inscripción no encontrada');
     const [person] = await sql`
-      select doc_type, doc_number, full_name, email, whatsapp_e164, consent_at, consent_version, created_at
+      select doc_type, doc_number, full_name, email, whatsapp_e164, consent_at, consent_version, created_at,
+             to_char(birth_date, 'YYYY-MM-DD') as birth_date, sex
       from participants where id = ${reg.participant_id}`;
+    const event = await getEvent(sql, reg.event_id);
     const installments = await sql`
       select seq, amount_cents, due_at, status, paid_at from installments where registration_id = ${reg.id} order by seq`;
     const payments = await sql`
@@ -1164,12 +1221,48 @@ export function createApp({ sql, cfg, now = () => new Date(), fetchImpl = (u, i)
         created_at: reg.created_at, reserved_at: reg.reserved_at, paid_at: reg.paid_at, updated_at: reg.updated_at,
         is_test: reg.is_test, jersey_included: reg.jersey_included, form_data: reg.form_data,
         terms_accepted_at: reg.terms_accepted_at, terms_version: reg.terms_version, sensitive_consent_at: reg.sensitive_consent_at,
+        category_age: person.birth_date ? categoryAge(person.birth_date, event.event_date_iso) : null,
       },
       participant: person, promo, installments, payments,
+      distances: Object.keys(event.catalog).map((k) => ({ key: k, label: event.catalog[k]?.label ?? k })),
+      event_year: Number(event.event_date_iso.slice(0, 4)),
       // Los enlaces de los mensajes llevan una llave de acceso: no se muestran.
       messages: messages.map((m: any) => ({ ...m, body: String(m.body).replace(/#t=rt_[\w-]+/g, '#t=…') })),
       history,
     });
+  });
+
+  // Corrección de fecha de nacimiento, rama o distancia pedida por correo (también después de pagar).
+  // La categoría se vuelve a calcular; el cambio y su motivo quedan en la bitácora.
+  app.post('/admin/registrations/:ref/category', async (c) => {
+    await requireAdmin(c);
+    const ref = refParam(c);
+    const body = await readJson(c);
+    const note = textOrNull(body.note, 200);
+    if (!note) throw bad('Escribe el motivo de la corrección (por ejemplo, el correo en que se pidió)');
+    const t = now();
+    const out = await sql.begin(async (tx: any) => {
+      const [reg] = await tx`select * from registrations where event_id = ${cfg.eventId} and short_id = ${ref} for update`;
+      if (!reg) throw new ApiError(404, 'NOT_FOUND', 'Inscripción no encontrada');
+      if (!ACTIVE.includes(reg.status)) throw new ApiError(409, 'REGISTRATION_CLOSED', 'La inscripción ya no está activa');
+      const event = await getEvent(tx, reg.event_id);
+      const [person] = await tx`select * from participants where id = ${reg.participant_id} for update`;
+      const before = { birth_date: isoDay(person.birth_date), sex: person.sex ?? null, distance: reg.distance, category: reg.category };
+      const { birth, sex } = checkBirthData(body.birth_date ?? before.birth_date, body.sex ?? before.sex, t);
+      const distance = body.distance != null && body.distance !== '' ? String(body.distance) : reg.distance;
+      const entry = distance && hasOwn(event.catalog, distance) && Array.isArray(event.catalog[distance]?.categories)
+        ? event.catalog[distance] : null;
+      if (!entry) throw bad('Distancia inválida');
+      const category = assignCategory(entry, { birth_date: birth, sex }, event.event_date_iso);
+      const after = { birth_date: birth, sex, distance, category };
+      if (JSON.stringify(after) === JSON.stringify(before)) throw bad('No hay cambios: los datos son los mismos');
+      await tx`update participants set birth_date = ${birth}, sex = ${sex}, updated_at = ${t} where id = ${person.id}`;
+      await tx`update registrations set distance = ${distance}, category = ${category}, updated_at = ${t} where id = ${reg.id}`;
+      await tx`insert into audit_log (registration_id, action, detail)
+        values (${reg.id}, 'category_corrected', ${tx.json({ ip: clientIp(c), before, after, note })})`;
+      return after;
+    });
+    return c.json(out);
   });
 
   // Pago recibido por fuera de la pasarela (QR, transferencia, efectivo): se registra con el número del

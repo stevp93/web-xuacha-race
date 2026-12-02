@@ -149,7 +149,7 @@
   // ---------- códigos ----------
 
   function codeState(c) {
-    if (!c.active) return ['Apagado', ''];
+    if (!c.active) return ['Desactivado', ''];
     if (c.valid_until && new Date(c.valid_until) < new Date()) return ['Vencido', ''];
     if (c.max_redemptions != null && c.redeemed_count >= c.max_redemptions) return ['Usado', 'ok'];
     if (c.applied_unpaid > 0) return ['Aplicado sin pagar', 'warn'];
@@ -159,7 +159,7 @@
   function paintCodes() {
     var f = $('batch-filter').value;
     var rows = data.codes.filter(function (c) { return !f || c.batch === f; });
-    rows.forEach(function (c) { var s = codeState(c)[0]; c._off = s === 'Usado' || s === 'Vencido' || s === 'Apagado'; });
+    rows.forEach(function (c) { var s = codeState(c)[0]; c._off = s === 'Usado' || s === 'Vencido' || s === 'Desactivado'; });
     $('codes-count').textContent = rows.length + ' códigos · ' + rows.filter(function (c) { return codeState(c)[0] === 'Disponible'; }).length + ' disponibles';
     table('codes', [
       { label: 'Código', cls: 'mono', get: function (c) { return c.code; } },
@@ -171,9 +171,67 @@
       { label: 'Nota', cls: 'wrap', get: function (c) { return c.note || ''; } },
       { label: 'Lote', get: function (c) { return c.batch || ''; } },
       { label: 'QR', get: function (c) { var b = el('button', { class: 'link', type: 'button', text: 'Ver QR' }); b.addEventListener('click', function () { openQr(c); }); return b; } },
+      { label: 'Acciones', get: codeActions },
     ], rows, 'Aún no hay códigos.');
     return rows;
   }
+
+  // Desactivar o activar y cambiar el vencimiento, código por código. Un código ya usado no tiene acciones.
+  function codeActions(c) {
+    if (c.max_redemptions != null && c.redeemed_count >= c.max_redemptions) return '';
+    var toggle = el('button', { class: 'link', type: 'button', text: c.active ? 'Desactivar' : 'Activar' });
+    toggle.addEventListener('click', function () { toggleCode(c, toggle); });
+    var until = el('button', { class: 'link', type: 'button', text: 'Cambiar fecha' });
+    until.addEventListener('click', function () { openUntil(c); });
+    return el('span', { class: 'acts' }, [toggle, until]);
+  }
+
+  function patchCode(code, body) { return XR.api('PATCH', '/admin/promo-codes/' + encodeURIComponent(code), body); }
+
+  function toggleCode(c, btn) {
+    hideAlert();
+    var off = c.active;
+    var msg = off
+      ? '¿Desactivar el código ' + c.code + '? Nadie podrá aplicarlo ni pagar con él; quien lo tenga aplicado sin pagar tendrá que quitarlo. Lo que ya se pagó no cambia.'
+      : '¿Activar de nuevo el código ' + c.code + '?';
+    if (!window.confirm(msg)) return;
+    busy(btn, true);
+    patchCode(c.code, { active: !off }).then(function () {
+      return loadCodes().then(function () { showOk('Código ' + c.code + (off ? ' desactivado.' : ' activado.')); });
+    }).catch(function (err) { busy(btn, false); fail(err); });
+  }
+
+  var untilFor = null;
+  function openUntil(c) {
+    hideAlert();
+    untilFor = c;
+    $('cd-title').textContent = 'Vencimiento de ' + c.code;
+    $('cd-desc').textContent = 'Descuento ' + discountText(c) + (c.allowed_doc_number ? ' · solo documento ' + c.allowed_doc_number : '') +
+      ' · hoy ' + (c.valid_until ? 'vence el ' + dateTime(c.valid_until).slice(0, 10) : 'no vence');
+    $('cd-until').value = c.valid_until ? dateTime(c.valid_until).slice(0, 10) : '';
+    $('cd-none').checked = !c.valid_until;
+    $('cd-until').disabled = !c.valid_until;
+    $('cd-alert').hidden = true;
+    $('code-dialog').showModal();
+  }
+  $('cd-none').addEventListener('change', function (e) { $('cd-until').disabled = e.target.checked; if (!e.target.checked) $('cd-until').focus(); });
+  $('cd-cancel').addEventListener('click', function () { $('code-dialog').close(); });
+  $('cd-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var none = $('cd-none').checked, day = $('cd-until').value, c = untilFor;
+    if (!none && !/^\d{4}-\d{2}-\d{2}$/.test(day)) { $('cd-alert').textContent = 'Elige la fecha o marca «Sin vencimiento».'; $('cd-alert').hidden = false; return; }
+    var btn = $('cd-save');
+    busy(btn, true);
+    patchCode(c.code, { valid_until: none ? null : day + 'T23:59:59-05:00' }).then(function () {
+      busy(btn, false);
+      $('code-dialog').close();
+      return loadCodes().then(function () { showOk('Código ' + c.code + (none ? ': sin vencimiento.' : ': vence el ' + day + '.')); });
+    }).catch(function (err) {
+      busy(btn, false);
+      if (err.status === 401) { $('code-dialog').close(); fail(err); return; }
+      $('cd-alert').textContent = err.message; $('cd-alert').hidden = false;
+    });
+  });
 
   function loadCodes(selectBatch) {
     return XR.api('GET', '/admin/promo-codes').then(function (res) {
@@ -406,11 +464,13 @@
   $('regs-csv').addEventListener('click', function () {
     var rows = paintRegs();
     csv(testView ? 'inscripciones-prueba-xuacha.csv' : 'inscripciones-xuacha.csv',
-      ['Referencia', 'Creada', 'Estado', 'Nombre', 'Tipo doc', 'Documento', 'Correo', 'WhatsApp', 'Distancia', 'Categoria', 'Talla', 'Jersey', 'Plan',
+      ['Referencia', 'Creada', 'Estado', 'Nombre', 'Tipo doc', 'Documento', 'Fecha de nacimiento', 'Rama', 'Edad para la categoria', 'Correo', 'WhatsApp',
+        'Distancia', 'Categoria', 'Talla', 'Jersey', 'Plan',
         'Precio base', 'Descuento', 'Total', 'Pagado', 'Saldo', 'Proximo vencimiento', 'Codigo', 'Reservada', 'Pagada',
         'Autorizacion datos', 'Version politica', 'Terminos aceptados', 'Autorizacion EPS'],
       rows.map(function (r) {
-        return [r.short_id, dateTime(r.created_at), STATUS[r.status] || r.status, r.full_name, r.doc_type, r.doc_number, r.email, r.whatsapp_e164,
+        return [r.short_id, dateTime(r.created_at), STATUS[r.status] || r.status, r.full_name, r.doc_type, r.doc_number,
+          r.birth_date || '', SEX[r.sex] || '', r.category_age == null ? '' : r.category_age, r.email, r.whatsapp_e164,
           r.distance, r.category, r.talla, jerseyText(r), PLAN[r.plan] || '', r.base_cents / 100, r.discount_cents / 100, r.total_cents / 100,
           r.paid_cents / 100, (r.total_cents - r.paid_cents) / 100, r.next_due_at ? dateTime(r.next_due_at).slice(0, 10) : '', r.promo_code,
           dateTime(r.reserved_at), dateTime(r.paid_at), dateTime(r.consent_at), r.consent_version, dateTime(r.terms_accepted_at), dateTime(r.sensitive_consent_at)];
@@ -428,6 +488,12 @@
     payment_failed: 'Pago no aprobado', balance_reminder: 'Recordatorio del saldo', balance_jersey_closed: 'Cierre del jersey', balance_overdue: 'Saldo vencido',
     reservation_expired: 'Reserva vencida',
   };
+  var SEX = { F: 'Femenina', M: 'Masculina' };
+  function dmy(iso) { var p = String(iso || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; }
+  function catText(x) {
+    x = x || {};
+    return [x.birth_date ? dmy(x.birth_date) : 'sin fecha', SEX[x.sex] || 'sin rama', x.distance, x.category].filter(Boolean).join(', ');
+  }
   var SOURCE = { webhook: 'aviso de la pasarela', reconcile: 'consulta a la pasarela', manual: 'registro manual', simulated: 'pago simulado' };
   var EVENT = {
     registration_created: 'Inscripción creada', draft_replaced: 'Borrador reemplazado por una inscripción nueva', terms_accepted: 'Aceptó los términos y condiciones',
@@ -435,13 +501,19 @@
     manual_payment: 'Pago registrado a mano', reservation_expired: 'Reserva vencida: cupo liberado', duplicate_payment: 'Pago duplicado de una cuota',
     amount_mismatch: 'Monto distinto al esperado', voided_after_approved: 'Pago anulado después de aprobado', payment_on_closed_registration: 'Pago sobre inscripción cerrada',
     promo_over_limit: 'Código usado por encima de su cupo',
+    birth_data_changed: 'Corrigió su fecha de nacimiento o su rama', category_corrected: 'Corrección de categoría hecha por la organización',
   };
   var MONEY = ['registration_reserved', 'registration_paid', 'manual_payment'];
   var WARN = ['duplicate_payment', 'amount_mismatch', 'voided_after_approved', 'payment_on_closed_registration', 'promo_over_limit', 'reservation_expired'];
 
   function eventDetail(h) {
     var d = h.detail || {}, parts = [];
-    if (h.action === 'manual_payment') {
+    if (h.action === 'birth_data_changed' || h.action === 'category_corrected') {
+      parts.push(catText(d.before) + ' → ' + catText(d.after));
+      if (d.note) parts.push(d.note);
+    } else if (h.action === 'registration_created' && d.birth_date) {
+      parts.push('nacimiento ' + dmy(d.birth_date), 'rama ' + (SEX[d.sex] || '').toLowerCase());
+    } else if (h.action === 'manual_payment') {
       parts.push(d.method, 'comprobante ' + d.receipt, XR.cop(d.amount_cents || 0), d.reference);
       if (d.note) parts.push(d.note);
     } else if (d.reference) {
@@ -487,6 +559,8 @@
 
     add(block('Participante y carrera', facts([
       ['Nombre', p.full_name], ['Documento', p.doc_type + ' ' + p.doc_number], ['Correo', p.email], ['WhatsApp', p.whatsapp_e164],
+      ['Fecha de nacimiento', p.birth_date ? dmy(p.birth_date) : 'Sin registrar'], ['Rama', SEX[p.sex] || 'Sin registrar'],
+      ['Edad para la categoría', r.category_age == null ? '' : r.category_age + ' (la que cumple en ' + d.event_year + ')'],
       ['Distancia', r.distance], ['Categoría', r.category], ['Talla del jersey', fd.talla],
       ['Jersey', r.jersey_included === true ? 'Incluido' : r.jersey_included === false ? 'No incluido (pagó después del cierre)' : r.status === 'paid' ? 'Incluido' : 'Se define al completar el pago'],
       ['Plan', PLAN[r.plan] || 'Sin elegir'], ['Código', d.promo ? d.promo.code + (d.promo.batch ? ' (' + d.promo.batch + ')' : '') : ''],
@@ -494,6 +568,7 @@
       ['Pagado', XR.cop(paid)], ['Saldo', r.total_cents - paid > 0 && r.status !== 'expired' && r.status !== 'cancelled' ? XR.cop(r.total_cents - paid) : ''],
       ['Creada', dateTime(r.created_at)], ['Reservada', dateTime(r.reserved_at)], ['Pagada', dateTime(r.paid_at)],
     ])));
+    categoryForm(r, p, d);
     add(block('Autorizaciones y aceptaciones', facts([
       ['Tratamiento de datos', p.consent_at ? dateTime(p.consent_at) + ' · versión ' + (p.consent_version || '') : 'Sin registro'],
       ['Términos y condiciones', r.terms_accepted_at ? dateTime(r.terms_accepted_at) + ' · versión ' + (r.terms_version || '') : 'Aún no los acepta (se aceptan al pagar)'],
@@ -538,6 +613,47 @@
     });
     if (!d.history.length) tl.appendChild(el('li', {}, [el('span', { text: 'Sin eventos.' })]));
     add(block('Historial', tl));
+  }
+
+  // Corrección pedida por correo: fecha de nacimiento, rama o distancia. La categoría la recalcula la API.
+  function categoryForm(r, p, d) {
+    if (['draft', 'reserved', 'paid'].indexOf(r.status) < 0) return;
+    var body = $('rd-body');
+    var det = el('details', { class: 'catform' }, [el('summary', { text: 'Corregir fecha de nacimiento, rama o distancia' })]);
+    var birth = el('input', { id: 'cf-birth', type: 'date', value: p.birth_date || '' });
+    var sex = el('select', { id: 'cf-sex' }, [el('option', { value: '', text: 'Elige' }), el('option', { value: 'F', text: 'Femenina' }), el('option', { value: 'M', text: 'Masculina' })]);
+    sex.value = p.sex || '';
+    var dist = el('select', { id: 'cf-distance' }, (d.distances || []).map(function (x) { return el('option', { value: x.key, text: x.key + ' · ' + x.label }); }));
+    if (r.distance) dist.value = r.distance;
+    var note = el('input', { id: 'cf-note', type: 'text', maxlength: '200', autocomplete: 'off', placeholder: 'Correo del 3 de marzo; verificado con la cédula' });
+    var btn = el('button', { class: 'btn btn-primary sm', type: 'submit', text: 'Guardar corrección' });
+    var form = el('form', { class: 'fixform', novalidate: '' }, [
+      el('p', { class: 'hint', text: 'Para las correcciones pedidas por correo. La categoría se recalcula con la rama y la edad que cumple en ' + d.event_year + ', y el cambio queda en el historial con el motivo.' }),
+      el('div', { class: 'grid3' }, [
+        el('div', { class: 'field' }, [el('label', { for: 'cf-birth', text: 'Fecha de nacimiento' }), birth]),
+        el('div', { class: 'field' }, [el('label', { for: 'cf-sex', text: 'Rama' }), sex]),
+        el('div', { class: 'field' }, [el('label', { for: 'cf-distance', text: 'Distancia' }), dist]),
+      ]),
+      el('div', { class: 'field' }, [el('label', { for: 'cf-note', text: 'Motivo' }), note]),
+      btn,
+    ]);
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (!birth.value || !sex.value) { rdAlert('Escribe la fecha de nacimiento y elige la rama.'); return; }
+      if (note.value.trim().length < 3) { rdAlert('Escribe el motivo de la corrección.'); note.focus(); return; }
+      if (!window.confirm('¿Guardar la corrección de la inscripción ' + r.short_id + '? La categoría se recalcula con los datos nuevos.')) return;
+      busy(btn, true);
+      XR.api('POST', '/admin/registrations/' + encodeURIComponent(r.short_id) + '/category', {
+        birth_date: birth.value, sex: sex.value, distance: dist.value, note: note.value.trim(),
+      }).then(function (res) {
+        return openDetail(r.short_id).then(function () {
+          rdAlert('Corrección guardada. Categoría: ' + res.category + '.', true);
+          if (currentTab === 'inscripciones') loadRegs().catch(function () { });
+        });
+      }).catch(function (err) { busy(btn, false); if (err.status === 401) { $('reg-dialog').close(); fail(err); return; } rdAlert(err.message); });
+    });
+    det.appendChild(form);
+    body.appendChild(det);
   }
 
   // Pago recibido por QR, transferencia o efectivo: se registra con el número del comprobante.

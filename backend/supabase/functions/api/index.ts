@@ -3,6 +3,7 @@
 
 import postgres from 'postgres';
 import * as appMod from '../_shared/app.ts';
+import * as categories from '../_shared/categories.ts';
 import * as config from '../_shared/config.ts';
 import * as db from '../_shared/db.ts';
 import * as messages from '../_shared/messages.ts';
@@ -21,7 +22,7 @@ async function fingerprint(): Promise<string> {
     else if (v && typeof v === 'object') for (const k of Object.keys(v).sort()) walk(`${name}.${k}`, (v as any)[k]);
     else parts.push(`${name}=${String(v)}`);
   };
-  walk('m', { appMod, config, db, messages, payments, pricing, util, wompi });
+  walk('m', { appMod, categories, config, db, messages, payments, pricing, util, wompi });
   return (await util.sha256Hex(parts.join('\n'))).slice(0, 16);
 }
 

@@ -129,3 +129,22 @@ details.msg pre { margin: 6px 0 0; white-space: pre-wrap; font: 13px/1.45 'Robot
     .ps-desc { font-size: 8.5pt; color: #333; margin-top: 1mm; }
 }
 .alert.ok { border-color: var(--lime); color: var(--lime); background: rgba(196, 248, 42, .07); }
+
+/* Acciones de un código y diálogo de vencimiento */
+td .acts { display: inline-flex; gap: 14px; white-space: nowrap; }
+.code-card { padding: 20px; }
+.code-card h2 { margin: 0 0 6px; font-size: 20px; overflow-wrap: anywhere; }
+.code-card .field { margin: 14px 0 10px; }
+.code-card .cd-none { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; }
+.code-card .alert { margin: 10px 0 0; }
+.code-card .bar { justify-content: flex-end; margin: 14px 0 0; }
+.catform .grid3 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 14px; }
+@media (min-width: 640px) { .catform .grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.catform .grid3 .field { margin-bottom: 10px; }
+.catform select, .catform input { background: var(--panel); }
+.catform { margin: 12px 0 4px; }
+.fixform { margin-top: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: #0d0d0d; }
+.fixform .field { margin-bottom: 10px; }
+.fixform .btn { width: auto; }
+.catform summary { cursor: pointer; font-size: 14px; color: var(--mute); }
+.catform summary:hover, .catform[open] summary { color: var(--ink); }

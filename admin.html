@@ -192,6 +192,25 @@
         </div>
     </dialog>
 
+    <!-- Vencimiento de un código -->
+    <dialog id="code-dialog" aria-labelledby="cd-title">
+        <form class="code-card" id="cd-form" novalidate>
+            <h2 id="cd-title">Vencimiento</h2>
+            <p class="hint" id="cd-desc"></p>
+            <div class="field">
+                <label for="cd-until">Vence el</label>
+                <input id="cd-until" type="date">
+            </div>
+            <label class="testsw cd-none"><input type="checkbox" id="cd-none"> Sin vencimiento</label>
+            <p class="hint">El código sirve hasta las 11:59 p. m. (hora de Colombia) del día que elijas. Lo que ya se pagó con él no cambia.</p>
+            <p class="alert" id="cd-alert" hidden></p>
+            <div class="bar">
+                <button class="btn btn-ghost sm" type="button" id="cd-cancel">Cancelar</button>
+                <button class="btn btn-primary sm" type="submit" id="cd-save">Guardar</button>
+            </div>
+        </form>
+    </dialog>
+
     <!-- Detalle y trazabilidad de una inscripción -->
     <dialog id="reg-dialog" class="wide" aria-labelledby="rd-title">
         <div class="rd">

@@ -14,7 +14,8 @@ Desarrollo: [SP Automatizaciones](https://stevp93.github.io/SP-AUTOMATIZACIONES-
 | Sitio público (4 páginas y 2 legales) | Listo y publicado |
 | Formulario de inscripción, resultado y panel de administración | Listos; inscripciones **cerradas**. El panel lista las inscripciones con su trazabilidad, registra pagos por QR o transferencia y crea códigos desde una lista de documentos |
 | Reglamento 2027 | Publicado en `reglamento.html` y en PDF (`Documentos/Reglamento-XUACHA-RACE-2027.pdf`, se regenera con `tools/pdf_reglamento.py`) |
-| WhatsApp | El bot de la instancia Asistente SPA (323 933 5820) atiende XUACHA RACE 2027 en n8n. El flujo que envía las confirmaciones y recordatorios está creado y espera la `INTERNAL_API_KEY` en Supabase para publicarse |
+| WhatsApp | El bot de la instancia Asistente SPA (323 933 5820) atiende XUACHA RACE 2027 en n8n, y el flujo «Xuacha Race · Cobro» envía por el mismo número las confirmaciones y recordatorios de la API |
+| Categorías | Se asignan solas con la fecha de nacimiento y la rama (edad que se cumple en 2027). Datos que no corresponden: descalificación (reglamento) |
 | PQR | Solo por correo (Xuacharace2026@gmail.com, asunto «PQR») |
 | Modo prueba | Inscripciones de prueba con pago simulado: `inscripcion.html#prueba=LLAVE` (`TEST_MODE_KEY`); se ven y se borran en el panel con «Datos de prueba» |
 | Seguridad | Auditado el 20 y el 30 de noviembre de 2026, incluida prueba de inyección SQL con sqlmap: 57 pruebas de integración y 30 de extremo a extremo ([`CHANGELOG.md`](CHANGELOG.md)) |
@@ -146,8 +147,7 @@ Antes de abrir inscripciones falta:
 1. Definir la plataforma de pagos y configurar sus llaves en Supabase. El sitio público no nombra
    ninguna pasarela; el panel de administración y el backend sí mencionan Wompi porque es el
    adaptador implementado.
-2. Configurar `INTERNAL_API_KEY` en Supabase (la `ADMIN_API_KEY` y la `TEST_MODE_KEY` ya están) y
-   publicar en n8n el flujo «Xuacha Race · Cobro: mensajes de WhatsApp y mantenimiento».
+2. Confirmar las categorías y sus rangos de edad de 2027 (catálogo del evento en Supabase).
 3. Cargar valores, plan de cuotas y cierre del jersey de 2027 (`jersey_deadline_at`), confirmar la
    tabla de tallas (`JERSEY_SIZES` en `app.ts`), **borrar los datos de prueba** desde el panel y
    abrir inscripciones.

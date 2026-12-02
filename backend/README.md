@@ -31,23 +31,29 @@ backend/
 ../inscripcion.html, ../resultado.html, ../admin.html, ../assets/   formulario web y panel
 ```
 
-## Estado del despliegue (1 de diciembre de 2026)
+## Estado del despliegue (2 de diciembre de 2026)
 
 Proyecto de Supabase **Pasarela pagos Xuacha Race 2027** (`bxtmachwamcfugodthef`):
 
-- Base de datos: las seis migraciones aplicadas y el evento `xr2027` con `registration_open = false`.
-- Función `api` (versión 6): `https://bxtmachwamcfugodthef.supabase.co/functions/v1/api`
+- Base de datos: las siete migraciones aplicadas y el evento `xr2027` con `registration_open = false`.
+- Función `api` (versión 11): `https://bxtmachwamcfugodthef.supabase.co/functions/v1/api`
 - `GET /api/health` devuelve `build`, la huella del código en ejecución. La versión probada es
-  `72a9f64d7206a89f`; para calcular la huella local: `npm run bundle` y arrancar el resultado con
+  `3a6609a2076958c1`; para calcular la huella local: `npm run bundle` y arrancar el resultado con
   Deno (o con Node y un `Deno` simulado que solo exponga `env` y `serve`).
+- Secretos: `ADMIN_API_KEY`, `TEST_MODE_KEY` e `INTERNAL_API_KEY` configurados; faltan las llaves
+  de la pasarela.
+
+**Cómo se desplegó la versión 11.** El compilado (`dist/index.js`) está en la rama `api-build`, un
+commit que solo contiene ese archivo. La función tiene un `index.ts` de una línea que lo importa por
+ese commit fijo desde jsDelivr (`https://cdn.jsdelivr.net/gh/stevp93/web-xuacha-race@<commit>/index.js`)
+y el `deno.json` con las versiones de `hono` y `postgres`. Supabase descarga el archivo al desplegar,
+no en cada petición; la huella de `/api/health` confirma que lo desplegado es lo probado. Con la
+CLI de Supabase también se puede desplegar directamente (sección 2).
 
 Falta, en este orden:
 
-1. **Secretos** (Supabase → Edge Functions → Secrets): `ADMIN_API_KEY` y `TEST_MODE_KEY` (panel y
-   modo prueba), `INTERNAL_API_KEY` (n8n y cron) y las llaves de la pasarela cuando exista la cuenta.
-   Generarlas con `openssl rand -hex 32`. Sin ellas la API arranca, pero el panel, el modo prueba,
-   n8n y el pago quedan deshabilitados; `/api/health` indica qué falta (`admin_configured`,
-   `test_mode_configured`, `internal_configured`, `gateway_configured`).
+1. **Pasarela de pagos**: sus llaves como secretos (`WOMPI_*`). Sin ellas no hay checkout real;
+   `/api/health` lo indica en `gateway_configured`.
 2. **Evento**: valor, fechas del plan en cuotas y cierre del jersey (`jersey_deadline_at`); borrar
    los datos de prueba desde el panel y abrir inscripciones:
    `update events set registration_open = true where id = 'xr2027';`
@@ -56,6 +62,12 @@ Falta, en este orden:
 
 Editar `supabase/seed.sql`: fecha, `base_cents` (precio en centavos), `reserve_pct`,
 `balance_due_at`, `split_closes_at` y el catálogo de distancias y categorías.
+Las categorías se asignan solas por su nombre: rama (`Femenino`/`Masculino`) y rango de edad
+entre paréntesis, `(18-29)` o `(50+)`; sin rango, cualquier edad. La edad que cuenta es la que la
+persona cumple en el año del evento (año del evento menos año de nacimiento, como en la UCI) y
+para inscribirse debe tener 18 años cumplidos. Lógica y pruebas en `_shared/categories.ts`: si se
+cambia el catálogo, la prueba «reglas de categoría» verifica que cada rama y edad tenga exactamente
+una categoría.
 `jersey_deadline_at` es el cierre de inscripciones con jersey: quien completa el pago después
 conserva el cupo sin jersey (`registrations.jersey_included`). Sin esa fecha, todas las
 inscripciones pagadas incluyen jersey. Las tallas permitidas están en `JERSEY_SIZES` (`_shared/app.ts`).
@@ -160,7 +172,17 @@ curl "$API/admin/summary" -H "Authorization: Bearer $ADMIN_API_KEY"   # recaudo 
 ```
 
 `value` es el porcentaje (1–100) o el monto en centavos. Repetir el `POST` con el mismo
-código lo actualiza; `"active": false` lo apaga.
+código lo actualiza. Para desactivarlo, reactivarlo o cambiarle el vencimiento sin tocar lo demás:
+
+```bash
+curl -X PATCH "$API/admin/promo-codes/PREVENTA15" -H "Authorization: Bearer $ADMIN_API_KEY" \
+  -H "Content-Type: application/json" -d '{"active":false}'
+curl -X PATCH "$API/admin/promo-codes/PREVENTA15" -H "Authorization: Bearer $ADMIN_API_KEY" \
+  -H "Content-Type: application/json" -d '{"valid_until":"2027-02-14T23:59:59-05:00"}'   # null = sin vencimiento
+```
+
+Cada cambio queda en la bitácora (`promo_code_changed`). Lo que ya se pagó con el código no cambia;
+quien lo tenga aplicado sin pagar tendrá que quitarlo al pagar.
 
 ## 8. Panel de administración
 
@@ -172,13 +194,16 @@ código lo actualiza; `"active": false` lo apaga.
   inscripción se ve su trazabilidad: datos, autorizaciones (fecha y versión), cuotas, pagos e
   intentos, mensajes de WhatsApp e historial. Desde ahí se **registra un pago recibido por QR,
   transferencia o efectivo** con el número del comprobante (valor exacto de la cuota pendiente;
-  un comprobante no se puede usar dos veces).
+  un comprobante no se puede usar dos veces). También se **corrige la fecha de nacimiento, la rama
+  o la distancia** pedida por correo, con un motivo obligatorio: la categoría se recalcula y el
+  cambio queda en el historial (`POST /admin/registrations/:ref/category`).
 - **Datos de prueba**: el interruptor muestra solo las inscripciones de prueba en todas las
   pestañas; «Borrar datos de prueba» las elimina con sus pagos, mensajes e historial.
 - **Códigos**: lotes de códigos de un solo uso, códigos atados a un documento, **códigos
   personales desde una lista de documentos** (pegada o en CSV/TXT, uno por documento), CSV con el
   enlace de cada código, QR por código (PNG) y hoja de QR para imprimir. El QR abre `inscripcion.html?codigo=XXXX` y el
-  formulario aplica el código solo.
+  formulario aplica el código solo. En la tabla, cada código sin usar tiene **Desactivar/Activar**
+  y **Cambiar fecha** (vencimiento hasta las 11:59 p. m. de Colombia del día elegido, o sin vencimiento).
 - **Pagos**: libro de pagos aprobados con CSV, para cruzar por referencia con el reporte de la
   pasarela, y los pagos registrados a mano por comprobante con el extracto del banco.
 - **Control**: inscripciones cuyo estado no cuadra con lo cobrado, casos para revisión manual
@@ -238,14 +263,20 @@ desde una lista. 30 pruebas; las capturas quedan en `tests/e2e/shots/`.
 | `POST /recovery/request`, `POST /recovery/verify` | pública, con límite por IP |
 | `POST /webhooks/wompi` | firma SHA-256 del evento |
 | `GET /internal/outbox/due`, `POST /internal/outbox/:id/ack`, `POST /internal/cron` | `INTERNAL_API_KEY` |
-| `POST /admin/promo-codes`, `POST /admin/promo-codes/batch`, `GET /admin/promo-codes` | `ADMIN_API_KEY` |
+| `POST /admin/promo-codes`, `POST /admin/promo-codes/batch`, `GET /admin/promo-codes`, `PATCH /admin/promo-codes/:code` | `ADMIN_API_KEY` |
 | `POST /admin/promo-codes/personal` (lista de documentos) | `ADMIN_API_KEY` |
 | `GET /admin/summary`, `GET /admin/ledger`, `GET /admin/control` (con `?test=1`, solo pruebas) | `ADMIN_API_KEY` |
-| `GET /admin/registrations`, `GET /admin/registrations/:ref`, `POST /admin/registrations/:ref/payments` | `ADMIN_API_KEY` |
+| `GET /admin/registrations`, `GET /admin/registrations/:ref`, `POST /admin/registrations/:ref/payments`, `POST /admin/registrations/:ref/category` | `ADMIN_API_KEY` |
 | `DELETE /admin/test-data` | `ADMIN_API_KEY` |
 
 `GET /event`, `POST /registrations` y `POST /registrations/me/checkout` aceptan además el
 encabezado `X-Test-Key` del modo prueba.
+
+`POST /registrations` exige `birth_date` (`AAAA-MM-DD`) y `sex` (`F` o `M`); `PATCH
+/registrations/me` los acepta mientras la inscripción es borrador. La categoría no se recibe: el
+servidor la calcula con la distancia, la rama y la edad del año del evento (`category` y
+`category_age` en la respuesta). Errores: `422 BIRTH_DATE_INVALID`, `422 ADULTS_ONLY`,
+`422 NO_CATEGORY`, `422 BIRTH_DATA_REQUIRED` (al elegir el plan sin categoría).
 
 ## Seguridad
 
@@ -287,6 +318,15 @@ Auditoría y pruebas de extremo a extremo del 20 de noviembre de 2026 (detalle e
   franja (lunes a viernes 8:00–18:00, sábados 8:00–14:00, sin domingos ni festivos) y uno al día
   por número; las confirmaciones de pago y los códigos (`TRANSACTIONAL_TEMPLATES`) salen siempre.
   Festivos en `colombianHolidays()` de `_shared/util.ts`.
+
+### Categoría por fecha de nacimiento (2 de diciembre de 2026)
+
+- La fecha de nacimiento y la rama se piden en el paso 1, quedan en `participants` y en la bitácora
+  (`registration_created`, `birth_data_changed`, `category_corrected`). La política de datos y los
+  términos (versión `2026-12-02`) lo informan; el reglamento dice que quien registre datos que no
+  correspondan queda descalificado y, si gana, pierde el puesto y los premios.
+- La mayoría de edad se verifica con la fecha de nacimiento (18 años cumplidos el día de la
+  inscripción), además de no aceptar tarjeta de identidad.
 
 ### Devoluciones, jersey y patrocinadores (1 de diciembre de 2026)
 

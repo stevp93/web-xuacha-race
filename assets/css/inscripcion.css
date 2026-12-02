@@ -184,6 +184,33 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--da
 .check { display: flex; gap: 12px; align-items: flex-start; margin: 4px 0 24px; font-weight: 400; color: var(--mute); cursor: pointer; }
 .check input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--orange); }
 
+/* ---------- fecha de nacimiento, rama y categoría ---------- */
+
+.dob { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr); max-width: 360px; }
+.dob .sub, .label.sub { display: block; margin: 0 0 4px; font-size: 12px; font-weight: 400; letter-spacing: .3px; color: var(--mute); }
+.dob input { text-align: center; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
+.dob input::placeholder { letter-spacing: 1px; }
+
+.options.options-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; max-width: 360px; }
+.option-compact { padding: 11px 14px; text-align: center; }
+.option-compact .option-title { justify-content: center; }
+.option-compact .option-title strong { font-size: 17px; }
+
+.label { display: block; margin: 0 0 6px; font-size: 14px; font-weight: 500; color: var(--ink); }
+.catbox {
+    display: grid; gap: 4px; padding: 14px 16px;
+    background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--lime); border-radius: var(--radius);
+}
+.catbox strong { font-family: 'Oswald', sans-serif; font-size: 20px; font-weight: 600; letter-spacing: .5px; color: var(--ink); overflow-wrap: anywhere; }
+.catbox span { font-size: 13px; line-height: 1.45; color: var(--mute); }
+.catbox span:empty { display: none; }
+.link-inline { margin: 8px 0 0; padding: 4px 0; text-align: left; }
+.cat-form { margin-top: 12px; padding: 16px; background: #0f0f0f; border: 1px dashed #3a3a3a; border-radius: var(--radius); }
+.cat-form .hint:first-child { margin: 0 0 14px; }
+.cat-form .field { margin-bottom: 16px; }
+.cat-form .btn { margin: 0; }
+.cat-warning { margin: 14px 0 0; font-size: 13px; color: var(--mute); }
+
 /* ---------- opciones (distancia y plan) ---------- */
 
 .options { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }

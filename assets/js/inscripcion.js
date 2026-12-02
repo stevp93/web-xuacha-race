@@ -63,7 +63,7 @@
     var name = r ? r.participant.full_name : ($('full_name').value || '').trim();
     $('p-name').textContent = name || 'TU NOMBRE';
     $('p-distance').textContent = r && r.distance ? r.distance : '—';
-    $('p-category').textContent = r && r.category ? r.category : 'Categoría por elegir';
+    $('p-category').textContent = r && r.category ? r.category : 'Categoría por asignar';
 
     var base = r ? r.base_cents : ev ? ev.base_cents : null;
     // Con inscripciones cerradas la API no publica el valor: no se muestra ningún monto.
@@ -186,18 +186,61 @@
 
   // ---------- paso 1 ----------
 
+  var DRAFT_FIELDS = ['full_name', 'doc_type', 'doc_number', 'birth_day', 'birth_month', 'birth_year', 'email', 'whatsapp'];
   function restoreDraft() {
     try {
       var d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || '{}');
-      ['full_name', 'doc_type', 'doc_number', 'email', 'whatsapp'].forEach(function (k) { if (d[k]) $(k).value = d[k]; });
+      DRAFT_FIELDS.forEach(function (k) { if (d[k]) $(k).value = d[k]; });
+      if (d.sex) setSex('sex', d.sex);
     } catch (e) { /* sin borrador local */ }
   }
   function saveDraft() {
     try {
       var d = {};
-      ['full_name', 'doc_type', 'doc_number', 'email', 'whatsapp'].forEach(function (k) { d[k] = $(k).value; });
+      DRAFT_FIELDS.forEach(function (k) { d[k] = $(k).value; });
+      d.sex = readSex('sex');
       sessionStorage.setItem(DRAFT_KEY, JSON.stringify(d));
     } catch (e) { /* almacenamiento no disponible */ }
+  }
+
+  // ---------- fecha de nacimiento y rama ----------
+  // La categoría la asigna el servidor con la rama y la edad que la persona cumple en el año del evento.
+  // Aquí solo se revisa que la fecha exista y que la persona sea mayor de edad hoy.
+
+  function readBirth(prefix) {
+    var d = $(prefix + 'birth_day').value.replace(/\D/g, ''), m = $(prefix + 'birth_month').value.replace(/\D/g, '');
+    var y = $(prefix + 'birth_year').value.replace(/\D/g, '');
+    if (!d || !m || y.length !== 4) return null;
+    var dt = new Date(Date.UTC(+y, +m - 1, +d));
+    if (+y < 1920 || dt.getUTCFullYear() !== +y || dt.getUTCMonth() !== +m - 1 || dt.getUTCDate() !== +d) return null;
+    return y + '-' + ('0' + m).slice(-2) + '-' + ('0' + d).slice(-2);
+  }
+  function ageToday(iso) {
+    var now = new Date(), p = iso.split('-').map(Number), age = now.getFullYear() - p[0];
+    if (now.getMonth() + 1 < p[1] || (now.getMonth() + 1 === p[1] && now.getDate() < p[2])) age--;
+    return age;
+  }
+  function readSex(name) { var c = document.querySelector('input[name="' + name + '"]:checked'); return c ? c.value : null; }
+  function setSex(name, v) { Array.prototype.forEach.call(document.getElementsByName(name), function (r) { r.checked = r.value === v; }); }
+  function fillBirth(prefix, iso) {
+    var p = (iso || '').split('-');
+    $(prefix + 'birth_day').value = p[2] || ''; $(prefix + 'birth_month').value = p[1] || ''; $(prefix + 'birth_year').value = p[0] || '';
+  }
+  function markBirth(prefix, ok) {
+    ['birth_day', 'birth_month', 'birth_year'].forEach(function (k) { $(prefix + k).setAttribute('aria-invalid', ok ? 'false' : 'true'); });
+  }
+  // Devuelve { birth, sex } o muestra el motivo y devuelve null.
+  function checkBirth(prefix, sexName) {
+    var birth = readBirth(prefix);
+    markBirth(prefix, !!birth);
+    if (!birth) { $(prefix + 'birth_day').focus(); showAlert('Escribe tu fecha de nacimiento completa: día, mes y año (por ejemplo 07 / 03 / 1990).'); return null; }
+    if (ageToday(birth) < 18) {
+      markBirth(prefix, false); $(prefix + 'birth_year').focus();
+      showAlert('XUACHA RACE es solo para mayores de edad: debes tener 18 años cumplidos para inscribirte.'); return null;
+    }
+    var sex = readSex(sexName);
+    if (!sex) { document.getElementsByName(sexName)[0].focus(); showAlert('Elige tu rama: femenina o masculina.'); return null; }
+    return { birth: birth, sex: sex };
   }
 
   function validateDatos() {
@@ -210,17 +253,25 @@
     check('doc_number', /^[0-9A-Za-z]{5,15}$/.test($('doc_number').value.trim()));
     check('email', /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test($('email').value.trim()));
     check('whatsapp', /^3\d{9}$/.test($('whatsapp').value.replace(/\D/g, '')));
-    if (ok && !$('consent').checked) { $('consent').focus(); showAlert('Debes autorizar el tratamiento de datos para continuar.'); return false; }
-    if (!ok) showAlert('Revisa los campos marcados.');
-    return ok;
+    if (!ok) { showAlert('Revisa los campos marcados.'); return false; }
+    if (!checkBirth('', 'sex')) return false;
+    if (!$('consent').checked) { $('consent').focus(); showAlert('Debes autorizar el tratamiento de datos para continuar.'); return false; }
+    return true;
   }
 
   $('view-datos').addEventListener('input', function () { saveDraft(); renderPlate(); });
+  // Al escribir de nuevo la fecha se quita la marca de error.
+  ['', 'c_'].forEach(function (prefix) {
+    ['birth_day', 'birth_month', 'birth_year'].forEach(function (k) {
+      $(prefix + k).addEventListener('input', function () { markBirth(prefix, true); });
+    });
+  });
 
   function datosBody() {
     var body = {
       full_name: $('full_name').value.trim(), doc_type: $('doc_type').value, doc_number: $('doc_number').value.trim(),
       email: $('email').value.trim(), whatsapp: $('whatsapp').value.replace(/\D/g, ''), consent: true,
+      birth_date: readBirth(''), sex: readSex('sex'),
     };
     var ts = document.querySelector('[name="cf-turnstile-response"]');
     if (ts) body.turnstile_token = ts.value;
@@ -299,18 +350,36 @@
     return Object.keys(state.event.catalog).sort(function (a, b) { return parseInt(b, 10) - parseInt(a, 10); });
   }
 
-  function fillCategories() {
-    var sel = $('category'), r = state.reg;
-    sel.textContent = '';
-    if (!r.distance) { sel.appendChild(el('option', { value: '', text: 'Elige primero la distancia' })); sel.disabled = true; return; }
-    sel.disabled = false;
-    sel.appendChild(el('option', { value: '', text: 'Elige tu categoría' }));
-    state.event.catalog[r.distance].categories.forEach(function (c) {
-      var o = el('option', { value: c, text: c });
-      if (c === r.category) o.selected = true;
-      sel.appendChild(o);
-    });
+  function eventYear() { return state.event && state.event.event_date ? String(state.event.event_date).slice(0, 4) : '2027'; }
+  function dmy(iso) { var p = String(iso || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; }
+
+  // La categoría no se elige: la asigna el servidor con la rama y la fecha de nacimiento.
+  function paintCategory() {
+    var r = state.reg, p = r.participant || {}, missing = !p.birth_date || !p.sex;
+    Array.prototype.forEach.call(document.querySelectorAll('.cat-year'), function (n) { n.textContent = eventYear(); });
+    $('cat-name').textContent = r.category || (!r.distance ? 'Elige primero la distancia' : missing ? 'Completa tu fecha de nacimiento y tu rama' : '—');
+    $('cat-basis').textContent = missing ? '' : 'Nacimiento ' + dmy(p.birth_date) + ' · rama ' + (p.sex === 'F' ? 'femenina' : 'masculina') +
+      ' · edad para la categoría: ' + r.category_age + ' años (los que cumples en ' + eventYear() + ')';
+    var locked = r.status !== 'draft';
+    $('cat-edit').hidden = locked || missing;
+    if (missing && !locked) openCatForm(true); else if ($('cat-form').hidden === false && locked) openCatForm(false);
   }
+  function openCatForm(open) {
+    var p = state.reg.participant || {};
+    $('cat-form').hidden = !open;
+    $('cat-edit').setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) { fillBirth('c_', p.birth_date); setSex('c_sex', p.sex); markBirth('c_', true); }
+  }
+  $('cat-edit').addEventListener('click', function () { hideAlert(); openCatForm($('cat-form').hidden); });
+  $('cat-save').addEventListener('click', function () {
+    hideAlert();
+    var data = checkBirth('c_', 'c_sex');
+    if (!data) return;
+    var btn = $('cat-save');
+    busy(btn, true);
+    patch({ birth_date: data.birth, sex: data.sex }).then(function () { openCatForm(false); paintCategory(); })
+      .catch(fail).then(function () { busy(btn, false); });
+  });
 
   function openCarrera() {
     var r = state.reg, box = $('distances');
@@ -323,7 +392,7 @@
         el('span', { class: 'option-sub', text: state.event.catalog[k].label }),
       ])]));
     });
-    fillCategories();
+    paintCategory();
     var withJersey = jerseyOpen() && jerseySizes().length > 0;
     $('talla-field').hidden = !withJersey;
     if (withJersey) {
@@ -364,13 +433,10 @@
 
   $('distances').addEventListener('change', function (e) {
     hideAlert();
-    patch({ distance: e.target.value }).then(fillCategories).catch(function (err) {
+    patch({ distance: e.target.value }).then(paintCategory).catch(function (err) {
       // El código vigente no aplica a la nueva distancia: se informa y se conserva la anterior.
       fail(err); openCarrera(); showAlert(err.message);
     });
-  });
-  $('category').addEventListener('change', function (e) {
-    if (e.target.value) patch({ category: e.target.value }).catch(fail);
   });
   $('talla').addEventListener('change', function (e) {
     $('talla').setAttribute('aria-invalid', 'false');
@@ -396,7 +462,7 @@
     e.preventDefault(); hideAlert();
     var r = state.reg;
     if (!r.distance) { showAlert('Elige la distancia.'); return; }
-    if (!r.category) { $('category').setAttribute('aria-invalid', 'true'); $('category').focus(); showAlert('Elige tu categoría.'); return; }
+    if (!r.category) { openCatForm(true); $('c_birth_day').focus(); showAlert('Completa tu fecha de nacimiento y tu rama para asignar tu categoría.'); return; }
     if (!$('talla-field').hidden && !$('talla').value) { $('talla').setAttribute('aria-invalid', 'true'); $('talla').focus(); showAlert('Elige la talla de tu jersey.'); return; }
     var btn = e.target.querySelector('button[type=submit]');
     busy(btn, true);

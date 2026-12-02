@@ -50,7 +50,7 @@
 
             <!-- Paso 1 -->
             <form class="view" id="view-datos" hidden novalidate>
-                <h1>Empieza con cuatro datos</h1>
+                <h1>Empieza con tus datos</h1>
                 <p class="lead">Sin crear cuenta ni contraseña. Guardamos tu avance para que lo retomes cuando quieras.</p>
 
                 <div class="field">
@@ -71,6 +71,22 @@
                         <input id="doc_number" name="doc_number" type="text" inputmode="numeric" autocomplete="off" maxlength="15" required>
                     </div>
                 </div>
+                <fieldset class="field" aria-describedby="cat-rule">
+                    <legend>Fecha de nacimiento</legend>
+                    <div class="dob">
+                        <div><label class="sub" for="birth_day">Día</label><input id="birth_day" type="text" inputmode="numeric" autocomplete="bday-day" maxlength="2" placeholder="DD"></div>
+                        <div><label class="sub" for="birth_month">Mes</label><input id="birth_month" type="text" inputmode="numeric" autocomplete="bday-month" maxlength="2" placeholder="MM"></div>
+                        <div><label class="sub" for="birth_year">Año</label><input id="birth_year" type="text" inputmode="numeric" autocomplete="bday-year" maxlength="4" placeholder="AAAA"></div>
+                    </div>
+                </fieldset>
+                <fieldset class="field">
+                    <legend>Rama</legend>
+                    <div class="options options-pair">
+                        <label class="option"><input type="radio" name="sex" value="F"><span class="option-body option-compact"><span class="option-title"><strong>Femenina</strong></span></span></label>
+                        <label class="option"><input type="radio" name="sex" value="M"><span class="option-body option-compact"><span class="option-title"><strong>Masculina</strong></span></span></label>
+                    </div>
+                    <p class="hint" id="cat-rule">Con tu rama y tu fecha de nacimiento asignamos tu categoría. Deben coincidir con tu documento: si no, quedas descalificado y pierdes cualquier premio.</p>
+                </fieldset>
                 <div class="field">
                     <label for="email">Correo</label>
                     <input id="email" name="email" type="email" autocomplete="email" maxlength="160" required>
@@ -146,11 +162,33 @@
                     <div class="options" id="distances"></div>
                 </fieldset>
 
-                <div class="field">
-                    <label for="category">Categoría</label>
-                    <select id="category" disabled>
-                        <option value="">Elige primero la distancia</option>
-                    </select>
+                <div class="field" id="cat-field">
+                    <p class="label" id="cat-label">Categoría</p>
+                    <div class="catbox" role="status" aria-labelledby="cat-label">
+                        <strong id="cat-name">Elige primero la distancia</strong>
+                        <span id="cat-basis"></span>
+                    </div>
+                    <button class="link link-inline" type="button" id="cat-edit" aria-expanded="false" aria-controls="cat-form">Corregir fecha de nacimiento o rama</button>
+                    <div class="cat-form" id="cat-form" hidden>
+                        <p class="hint" id="cat-form-lead">Puedes corregirlas mientras no hayas pagado. Después del pago, pídelo por correo.</p>
+                        <fieldset class="field" aria-describedby="cat-form-lead">
+                            <legend>Fecha de nacimiento</legend>
+                            <div class="dob">
+                                <div><label class="sub" for="c_birth_day">Día</label><input id="c_birth_day" type="text" inputmode="numeric" autocomplete="off" maxlength="2" placeholder="DD"></div>
+                                <div><label class="sub" for="c_birth_month">Mes</label><input id="c_birth_month" type="text" inputmode="numeric" autocomplete="off" maxlength="2" placeholder="MM"></div>
+                                <div><label class="sub" for="c_birth_year">Año</label><input id="c_birth_year" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="AAAA"></div>
+                            </div>
+                        </fieldset>
+                        <fieldset class="field">
+                            <legend>Rama</legend>
+                            <div class="options options-pair">
+                                <label class="option"><input type="radio" name="c_sex" value="F"><span class="option-body option-compact"><span class="option-title"><strong>Femenina</strong></span></span></label>
+                                <label class="option"><input type="radio" name="c_sex" value="M"><span class="option-body option-compact"><span class="option-title"><strong>Masculina</strong></span></span></label>
+                            </div>
+                        </fieldset>
+                        <button class="btn btn-ghost" type="button" id="cat-save">Guardar y recalcular</button>
+                    </div>
+                    <p class="note warn cat-warning">La categoría no se elige: se asigna con tu fecha de nacimiento y tu rama, con la edad que cumples en <span class="cat-year">2027</span>. Si esos datos no corresponden a tu documento, quedas descalificado y, si llegas al podio, pierdes el puesto y los premios.</p>
                 </div>
 
                 <div class="field" id="talla-field" hidden>
@@ -192,7 +230,7 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-2a2 2 0 0 1 4 0v2h-4V7Zm3 9.7V18h-2v-1.3a2 2 0 1 1 2 0Z"/></svg>
                     <p><strong>No captamos datos de pago.</strong> Pagas en la página segura de la pasarela de pagos: XUACHA RACE nunca ve ni guarda los datos de tu tarjeta o de tu cuenta. Tienes 5 días hábiles para <a href="terminos.html#retracto" target="_blank" rel="noopener">retractarte</a>.</p>
                 </div>
-                <button class="link" type="button" id="back-carrera">Cambiar distancia o categoría</button>
+                <button class="link" type="button" id="back-carrera">Cambiar distancia o corregir tus datos</button>
             </form>
 
             <!-- Estado: reservada, pagada o vencida -->
@@ -287,7 +325,7 @@
 
     <footer class="foot">
         <p>¿Necesitas ayuda? <a id="foot-wa" href="#" rel="noopener">Escríbenos por WhatsApp</a></p>
-        <nav class="foot-legal" aria-label="Información legal"><a href="terminos.html">Términos y condiciones</a><a href="privacidad.html">Política de datos</a><a href="https://www.sic.gov.co" rel="noopener">Superintendencia de Industria y Comercio</a></nav>
+        <nav class="foot-legal" aria-label="Información legal"><a href="reglamento.html">Reglamento 2027</a><a href="terminos.html">Términos y condiciones</a><a href="privacidad.html">Política de datos</a><a href="https://www.sic.gov.co" rel="noopener">Superintendencia de Industria y Comercio</a></nav>
     </footer>
 
     <script src="assets/js/xr-config.js"></script>

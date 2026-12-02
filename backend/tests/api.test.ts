@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import postgres from 'postgres';
 import { createApp, POLICY_VERSION, TERMS_VERSION, type AppConfig } from '../supabase/functions/_shared/app.ts';
+import { ageOn, bogotaDay, categoryFor, isoDay, parseBirthDate, parseCategory } from '../supabase/functions/_shared/categories.ts';
 import { balanceSchedule } from '../supabase/functions/_shared/messages.ts';
 import {
   bogotaDayKey, colombianHolidays, contactDayOnOrBefore, inContactWindow, nextContactSlot, sha256Hex,
@@ -58,6 +59,7 @@ before(async () => {
   await sql.unsafe(readFileSync(root + 'supabase/migrations/20261120000000_revoke_public_roles.sql', 'utf8'));
   await sql.unsafe(readFileSync(root + 'supabase/migrations/20261120010000_legal_consents.sql', 'utf8'));
   await sql.unsafe(readFileSync(root + 'supabase/migrations/20261201000000_test_mode_jersey.sql', 'utf8'));
+  await sql.unsafe(readFileSync(root + 'supabase/migrations/20261202000000_birth_date_sex.sql', 'utf8'));
   await sql.unsafe(readFileSync(root + 'supabase/seed.sql', 'utf8'));
   await sql`update events set registration_open = true`;
   app = createApp({ sql, cfg, now: () => clock, fetchImpl });
@@ -80,12 +82,15 @@ async function call(method: string, path: string, opts: { body?: any; token?: st
   return { status: res.status, json: text ? JSON.parse(text) : null };
 }
 
+// Fecha de nacimiento y rama por defecto: 27 años en 2027, rama masculina → Open Masculino (18-29) en 40K.
+const BIRTH = { birth_date: '2000-05-10', sex: 'M' };
+
 let docSeq = 1000000;
 async function newRegistration(overrides: any = {}) {
   const doc = String(++docSeq);
   const r = await call('POST', '/registrations', {
     // WhatsApp distinto por inscripción: hay un límite diario de inscripciones por número.
-    body: { full_name: 'Ana Prueba', doc_type: 'CC', doc_number: doc, email: `ana${doc}@ejemplo.com`, whatsapp: '300' + doc.slice(-7), consent: true, ...overrides },
+    body: { full_name: 'Ana Prueba', doc_type: 'CC', doc_number: doc, email: `ana${doc}@ejemplo.com`, whatsapp: '300' + doc.slice(-7), consent: true, ...BIRTH, ...overrides },
   });
   return { ...r, doc, token: r.json?.resume_token as string };
 }
@@ -142,7 +147,7 @@ test('crea borrador con datos mínimos y valida entradas', async () => {
 test('una cédula no puede tener dos inscripciones activas', async () => {
   const a = await newRegistration();
   const again = await call('POST', '/registrations', {
-    body: { full_name: 'Otro Nombre', doc_type: 'CC', doc_number: a.doc, email: 'otro@ejemplo.com', whatsapp: '3009999999', consent: true },
+    body: { full_name: 'Otro Nombre', doc_type: 'CC', doc_number: a.doc, email: 'otro@ejemplo.com', whatsapp: '3009999999', consent: true, ...BIRTH },
   });
   assert.equal(again.status, 409);
   assert.equal(again.json.error.code, 'REGISTRATION_EXISTS');
@@ -434,7 +439,7 @@ test('límite de peticiones y CORS', async () => {
   for (let i = 0; i < 31; i++) {
     const doc = String(++docSeq);
     const r = await call('POST', '/registrations', {
-      body: { full_name: 'Ana Prueba', doc_type: 'CC', doc_number: doc, email: `l${doc}@ejemplo.com`, whatsapp: '301' + doc.slice(-7), consent: true },
+      body: { full_name: 'Ana Prueba', doc_type: 'CC', doc_number: doc, email: `l${doc}@ejemplo.com`, whatsapp: '301' + doc.slice(-7), consent: true, ...BIRTH },
       headers: { 'x-forwarded-for': '203.0.113.9' },
     });
     last = r.status;
@@ -666,7 +671,7 @@ test('el cron no vence una inscripción con un pago abierto en la pasarela', asy
 
 test('empezar de nuevo: reemplaza un borrador sin pagos, nunca uno con pagos', async () => {
   const a = await newRegistration();
-  const body = { full_name: 'Ana Corregida', doc_type: 'CC', doc_number: a.doc, email: `nueva${a.doc}@ejemplo.com`, whatsapp: '3119876543', consent: true };
+  const body = { full_name: 'Ana Corregida', doc_type: 'CC', doc_number: a.doc, email: `nueva${a.doc}@ejemplo.com`, whatsapp: '3119876543', consent: true, ...BIRTH };
   assert.equal((await call('POST', '/registrations', { body })).json.error.code, 'REGISTRATION_EXISTS');
   const r = await call('POST', '/registrations', { body: { ...body, replace_draft: true } });
   assert.equal(r.status, 201);
@@ -680,7 +685,7 @@ test('empezar de nuevo: reemplaza un borrador sin pagos, nunca uno con pagos', a
   const paid = await readyToPay('split');
   await wompiEvent((await checkout(paid.token)).json.reference, 5500000);
   const steal = await call('POST', '/registrations', {
-    body: { full_name: 'Otra Persona', doc_type: 'CC', doc_number: paid.doc, email: 'x@ejemplo.com', whatsapp: '3125550000', consent: true, replace_draft: true },
+    body: { full_name: 'Otra Persona', doc_type: 'CC', doc_number: paid.doc, email: 'x@ejemplo.com', whatsapp: '3125550000', consent: true, replace_draft: true, ...BIRTH },
   });
   assert.equal(steal.json.error.code, 'REGISTRATION_NOT_REPLACEABLE');
   const [p] = await sql`select whatsapp_e164 from participants where doc_number = ${paid.doc}`;
@@ -727,7 +732,7 @@ test('checkout: el teléfono solo se prellena para números de Colombia', async 
   const url = new URL((await checkout(co.token)).json.checkout_url);
   assert.equal(url.searchParams.get('customer-data:phone-number'), '300' + co.doc.slice(-7));
   const doc = String(++docSeq);
-  const fr = await call('POST', '/registrations', { body: { full_name: 'Jean Dupont', doc_type: 'PP', doc_number: 'FR' + doc, email: `j${doc}@ejemplo.com`, whatsapp: '+33612345678', consent: true } });
+  const fr = await call('POST', '/registrations', { body: { full_name: 'Jean Dupont', doc_type: 'PP', doc_number: 'FR' + doc, email: `j${doc}@ejemplo.com`, whatsapp: '+33612345678', consent: true, ...BIRTH } });
   await call('PATCH', '/registrations/me', { token: fr.json.resume_token, body: { distance: '25K', category: 'Masculino' } });
   await call('PUT', '/registrations/me/plan', { token: fr.json.resume_token, body: { plan: 'full' } });
   const u2 = new URL((await checkout(fr.json.resume_token)).json.checkout_url);
@@ -887,7 +892,7 @@ async function testRegistration(extra: any = {}) {
   const doc = String(++docSeq);
   const r = await call('POST', '/registrations', {
     headers: TEST_KEY,
-    body: { full_name: 'Prueba Panel', doc_type: 'CC', doc_number: doc, email: `p${doc}@ejemplo.com`, whatsapp: '301' + doc.slice(-7), consent: true, ...extra },
+    body: { full_name: 'Prueba Panel', doc_type: 'CC', doc_number: doc, email: `p${doc}@ejemplo.com`, whatsapp: '301' + doc.slice(-7), consent: true, ...BIRTH, ...extra },
   });
   return { ...r, doc, token: r.json?.resume_token as string };
 }
@@ -942,7 +947,7 @@ test('modo prueba: no toca documentos con una inscripción real', async () => {
   const realReg = await newRegistration();
   const r = await call('POST', '/registrations', {
     headers: TEST_KEY,
-    body: { full_name: 'Ana Prueba', doc_type: 'CC', doc_number: realReg.doc, email: 'otra@ejemplo.com', whatsapp: '3019990000', consent: true, replace_draft: true },
+    body: { full_name: 'Ana Prueba', doc_type: 'CC', doc_number: realReg.doc, email: 'otra@ejemplo.com', whatsapp: '3019990000', consent: true, replace_draft: true, ...BIRTH },
   });
   assert.equal(r.status, 409);
   assert.equal(r.json.error.code, 'TEST_DOC_IN_USE');
@@ -1108,4 +1113,151 @@ test('talla del jersey: solo de la lista y sin cambios después del cierre del p
   }
   const list = await call('GET', '/admin/registrations', { headers: ADMIN });
   assert.equal(list.json.registrations.find((r: any) => r.doc_number === reg.doc).talla, 'M');
+});
+
+// ---------- categoría por rama y edad ----------
+
+test('categoría automática: rama y edad que cumple en el año del evento; la enviada se ignora', async () => {
+  const cases: [string, string, string, string][] = [
+    ['2008-12-31', 'M', '40K', 'Open Masculino (18-29)'],     // 18 años hoy, 19 en 2027
+    ['1998-01-01', 'M', '40K', 'Open Masculino (18-29)'],     // 29 en 2027
+    ['1997-12-31', 'M', '40K', 'Master A Masculino (30-39)'], // 29 el día de la carrera, pero cumple 30 en 2027
+    ['1987-06-15', 'M', '40K', 'Master B Masculino (40-49)'],
+    ['1977-12-31', 'M', '40K', 'Master C Masculino (50+)'],
+    ['1950-02-02', 'M', '40K', 'Master C Masculino (50+)'],
+    ['1998-03-03', 'F', '40K', 'Open Femenino (18-29)'],
+    ['1997-03-03', 'F', '40K', 'Master A Femenino (30+)'],
+    ['1955-03-03', 'F', '40K', 'Master A Femenino (30+)'],
+    ['1990-03-03', 'F', '25K', 'Femenino'],
+    ['1990-03-03', 'M', '25K', 'Masculino'],
+  ];
+  for (const [birth_date, sex, distance, expected] of cases) {
+    const reg = await newRegistration({ birth_date, sex });
+    assert.equal(reg.status, 201, JSON.stringify(reg.json));
+    const r = await call('PATCH', '/registrations/me', { token: reg.token, body: { distance, category: 'Open Femenino (18-29)' } });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(r.json.category, expected, `${birth_date} ${sex} ${distance}`);
+    assert.equal(r.json.category_age, 2027 - Number(birth_date.slice(0, 4)));
+    assert.deepEqual([r.json.participant.birth_date, r.json.participant.sex], [birth_date, sex]);
+  }
+  // Sin distancia no hay categoría; al quitar la distancia se borra.
+  const reg = await newRegistration();
+  assert.equal(reg.json.registration.category, null);
+  await call('PATCH', '/registrations/me', { token: reg.token, body: { distance: '40K' } });
+  assert.equal((await call('PATCH', '/registrations/me', { token: reg.token, body: { distance: null } })).json.category, null);
+});
+
+test('fecha de nacimiento y rama: obligatorias, fecha real y mayoría de edad cumplida', async () => {
+  // Fecha de la prueba: 10 de enero de 2027 en Bogotá.
+  for (const [over, code] of [
+    [{ birth_date: undefined }, 'BIRTH_DATE_INVALID'],
+    [{ birth_date: '2001-02-30' }, 'BIRTH_DATE_INVALID'],
+    [{ birth_date: '10/05/2000' }, 'BIRTH_DATE_INVALID'],
+    [{ birth_date: '1919-12-31' }, 'BIRTH_DATE_INVALID'],
+    [{ birth_date: '2009-01-11' }, 'ADULTS_ONLY'], // cumple 18 mañana
+    [{ birth_date: '2030-01-01' }, 'ADULTS_ONLY'],
+    [{ sex: 'X' }, 'VALIDATION_ERROR'],
+    [{ sex: undefined }, 'VALIDATION_ERROR'],
+  ] as [any, string][]) {
+    const r = await newRegistration(over);
+    assert.equal(r.status, 422, JSON.stringify(over));
+    assert.equal(r.json.error.code, code, JSON.stringify(over));
+  }
+  const today = await newRegistration({ birth_date: '2009-01-10', sex: 'f' });
+  assert.equal(today.status, 201, 'cumple 18 hoy');
+  assert.equal(today.json.registration.participant.sex, 'F');
+  const [log] = await sql`select detail from audit_log where registration_id = ${today.json.registration_id} and action = 'registration_created'`;
+  assert.deepEqual([log.detail.birth_date, log.detail.sex], ['2009-01-10', 'F'], 'lo declarado queda en la bitácora');
+});
+
+test('corregir fecha o rama: la persona en borrador; con pagos, solo la organización y con motivo', async () => {
+  const reg = await newRegistration({ birth_date: '1985-07-01', sex: 'M' });
+  const set = (body: any) => call('PATCH', '/registrations/me', { token: reg.token, body });
+  assert.equal((await set({ distance: '40K' })).json.category, 'Master B Masculino (40-49)');
+  assert.equal((await set({ birth_date: '1995-07-01' })).json.category, 'Master A Masculino (30-39)');
+  assert.equal((await set({ sex: 'F' })).json.category, 'Master A Femenino (30+)');
+  assert.equal((await set({ birth_date: '2015-01-01' })).json.error.code, 'ADULTS_ONLY');
+  assert.equal((await set({ birth_date: '1995-07-01', sex: 'F' })).json.category, 'Master A Femenino (30+)', 'sin cambios no se registra');
+  const [changes] = await sql`select count(*)::int as n from audit_log where registration_id = ${reg.json.registration_id} and action = 'birth_data_changed'`;
+  assert.equal(changes.n, 2);
+
+  await call('PUT', '/registrations/me/plan', { token: reg.token, body: { plan: 'full' } });
+  await wompiEvent((await checkout(reg.token)).json.reference, 11000000);
+  assert.equal((await set({ birth_date: '1985-07-01' })).json.error.code, 'REGISTRATION_LOCKED');
+
+  const ref = (await me(reg.token)).json.short_id;
+  const url = `/admin/registrations/${ref}/category`;
+  assert.equal((await call('POST', url, { body: { birth_date: '1985-07-01', sex: 'M', note: 'x' } })).status, 401);
+  assert.equal((await call('POST', url, { body: { birth_date: '1985-07-01', sex: 'M' }, ...adminH })).status, 422, 'sin motivo');
+  assert.equal((await call('POST', url, { body: { birth_date: '1985-07-01', sex: 'M', distance: 'constructor', note: 'x' }, ...adminH })).status, 422);
+  const fix = await call('POST', url, { body: { birth_date: '1985-07-01', sex: 'M', note: 'Correo del 2 de febrero' }, ...adminH });
+  assert.equal(fix.status, 200, JSON.stringify(fix.json));
+  assert.equal(fix.json.category, 'Master B Masculino (40-49)');
+  assert.equal((await call('POST', url, { body: { birth_date: '1985-07-01', sex: 'M', note: 'otra vez' }, ...adminH })).status, 422, 'sin cambios');
+  const d = await call('GET', `/admin/registrations/${ref}`, adminH);
+  assert.equal(d.json.registration.category, 'Master B Masculino (40-49)');
+  assert.equal(d.json.registration.category_age, 42);
+  assert.deepEqual([d.json.participant.birth_date, d.json.participant.sex], ['1985-07-01', 'M']);
+  assert.ok(d.json.distances.some((x: any) => x.key === '25K'));
+  const h = d.json.history.find((x: any) => x.action === 'category_corrected');
+  assert.equal(h.detail.note, 'Correo del 2 de febrero');
+  assert.equal(h.detail.before.category, 'Master A Femenino (30+)');
+  const list = await call('GET', '/admin/registrations', adminH);
+  const row = list.json.registrations.find((x: any) => x.short_id === ref);
+  assert.deepEqual([row.birth_date, row.sex, row.category_age], ['1985-07-01', 'M', 42]);
+});
+
+test('códigos: desactivar, activar y cambiar el vencimiento uno por uno', async () => {
+  assert.equal((await call('POST', '/admin/promo-codes', { body: { code: 'CAMBIA-1', type: 'percent', value: 10, max_redemptions: 1 }, ...adminH })).status, 201);
+  const reg = await newRegistration();
+  const set = (body: any) => call('PATCH', '/registrations/me', { token: reg.token, body });
+  await set({ distance: '40K' });
+  const code = (body: any, h: any = adminH) => call('PATCH', '/admin/promo-codes/cambia-1', { body, ...h });
+
+  assert.equal((await code({ active: false }, {})).status, 401);
+  assert.equal((await code({ active: false })).json.active, false);
+  assert.equal((await set({ promo_code: 'CAMBIA-1' })).json.error.code, 'PROMO_INVALID');
+  assert.equal((await code({ active: true })).json.active, true);
+  assert.equal((await set({ promo_code: 'CAMBIA-1' })).json.discount_cents, 1100000);
+
+  // Vence después de aplicarlo: el pago lo vuelve a validar.
+  assert.equal((await code({ valid_until: '2027-01-09T23:59:59-05:00' })).status, 200);
+  await call('PUT', '/registrations/me/plan', { token: reg.token, body: { plan: 'full' } });
+  const expired = await checkout(reg.token);
+  assert.deepEqual([expired.status, expired.json.error.code], [409, 'PROMO_EXPIRED']);
+  assert.equal((await code({ valid_until: null })).json.valid_until, null);
+  assert.equal((await checkout(reg.token)).status, 201, 'sin vencimiento vuelve a servir');
+
+  assert.equal((await code({})).status, 422);
+  assert.equal((await code({ active: 'no' })).status, 422);
+  assert.equal((await code({ valid_until: 'mañana' })).status, 422);
+  assert.equal((await call('PATCH', '/admin/promo-codes/NO-EXISTE', { body: { active: false }, ...adminH })).status, 404);
+  const [logs] = await sql`select count(*)::int as n from audit_log where action = 'promo_code_changed' and detail->>'code' = 'CAMBIA-1'`;
+  assert.equal(logs.n, 4);
+});
+
+test('reglas de categoría: el catálogo cubre cada rama y edad sin cruces; fechas', async () => {
+  const [ev] = await sql`select catalog from events where id = 'xr2027'`;
+  for (const [key, entry] of Object.entries<any>(ev.catalog)) {
+    for (const sex of ['F', 'M'] as const) {
+      for (let age = 18; age <= 100; age++) {
+        const fits = entry.categories.filter((c: string) => {
+          const p = parseCategory(c);
+          return (p.sex === null || p.sex === sex) && age >= p.min && age <= p.max;
+        });
+        assert.equal(fits.length, 1, `${key} ${sex} ${age}: ${fits.join(' | ')}`);
+        assert.equal(categoryFor(entry.categories, sex, age), fits[0]);
+      }
+    }
+  }
+  assert.deepEqual(parseCategory('Master C Masculino (50+)'), { sex: 'M', min: 50, max: Infinity });
+  assert.deepEqual(parseCategory('Élite mujeres 18 a 34'), { sex: 'F', min: 18, max: 34 });
+  assert.deepEqual(parseCategory('Mixta'), { sex: null, min: 0, max: Infinity });
+  assert.equal(parseBirthDate('2024-02-29'), '2024-02-29');
+  assert.equal(parseBirthDate('2023-02-29'), null);
+  assert.equal(parseBirthDate(' 2000-1-5'), null);
+  assert.equal(isoDay(new Date('1985-07-01')), '1985-07-01');
+  assert.equal(bogotaDay(new Date('2027-01-11T04:30:00Z')), '2027-01-10');
+  assert.equal(ageOn('2009-01-11', '2027-01-10'), 17);
+  assert.equal(ageOn('2009-01-10', '2027-01-10'), 18);
 });
