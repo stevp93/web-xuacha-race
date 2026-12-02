@@ -116,13 +116,13 @@ const GOOGLE_FORM_URL = 'inscripcion.html';
 
 ## 5. n8n y WhatsApp
 
-Todo sale por la instancia de Evolution API **Asistente SPA** (WhatsApp 323 933 5820), la misma
-que antes atendía la SFMTB Trilogy Race. En n8n hay dos flujos:
+Todo sale por la instancia de Evolution API **Asistente SPA** (WhatsApp 323 933 5820). En n8n hay
+dos flujos:
 
-- **Asistente Xuacha Race 2027 (WhatsApp)** (antes «Asistente SFMTB v3»): el bot con Gemini que
-  responde las preguntas. Su prompt está en el nodo **Cargar config** (`system_prompt`) y una copia
-  en `../system_prompt_agente_whatsapp.md`; si cambias uno, cambia el otro. La versión de SFMTB
-  quedó en el historial del flujo. Los avisos de «Pasar a humano» van al número de `numero_humano`
+- **Asistente Xuacha Race 2027 (WhatsApp)**: el bot con Gemini que responde las preguntas. Su
+  prompt está en el nodo **Cargar config** (`system_prompt`) y una copia en
+  `../system_prompt_agente_whatsapp.md`; si cambias uno, cambia el otro. No da información de otros
+  eventos. Los avisos de «Pasar a humano» van al número de `numero_humano`
   (mismo nodo); el equipo responde citando el aviso, `#bot` reactiva el bot y `#pausa` lo pausa en un chat.
 - **Xuacha Race · Cobro: mensajes de WhatsApp y mantenimiento** (`n8n/xuacha-cobro.json`, sin la
   llave): cada minuto lee `GET /internal/outbox/due`, envía por Evolution con la credencial Header

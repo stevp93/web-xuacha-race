@@ -24,6 +24,8 @@ Pruebas: 62 de integración (5 nuevas) y 33 de extremo a extremo (3 nuevas). Mig
 
 ### WhatsApp
 - Publicado el flujo «Xuacha Race · Cobro» en n8n: la `INTERNAL_API_KEY` ya está en Supabase.
+- El bot ya no da ninguna información de la SFMTB (esas preguntas se tratan como tema ajeno) y los
+  casos que no puede resolver se avisan a un número nuevo del equipo (`numero_humano` en n8n).
 
 ## 2027.6 · 1 de diciembre de 2026 · reglamento 2027, PQR por correo y WhatsApp conectado
 
